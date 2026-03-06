@@ -1,12 +1,13 @@
 """
-Provider discovery router — MOD-010, SPECS §4.7.
+Provider discovery router — MOD-010, MOD-022, SPECS §4.7.
 
 Public endpoints for browsing providers, services, and slot availability.
-No authentication required for discovery endpoints.
+AI-powered search endpoint for customer portal (MOD-022).
 
 BR-RANK-003: Final sort uses ranking_score × proximity_weight.
 BR-RANK-007: Tie-break: review_count DESC, then created_at ASC.
 §6.13: GET /providers rate limited: 60 req / IP / minute.
+§6.5 (MOD-022): POST /providers/ai-search — 10 req / user / minute.
 """
 
 from __future__ import annotations
@@ -21,12 +22,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.errors import AppException
 from app.core.redis import redis_client
-from app.dependencies.rate_limit import rate_limit
+from app.dependencies.auth import get_current_user
+from app.dependencies.rate_limit import rate_limit, rate_limit_user
 from app.models.provider import ServiceProvider
 from app.models.service import Service, ServiceCategory
+from app.models.user import User
 from app.repositories import provider_repo, service_repo
 from app.schemas.common import PaginatedResponse, PaginationMeta
 from app.schemas.discovery import (
+    AISearchRequest,
+    AISearchResponse as AISearchResponseSchema,
     ProviderDetailPublic,
     ProviderSearchResult,
     TimeSlot,
@@ -319,3 +324,63 @@ async def get_provider_slots(
     )
 
     return [TimeSlot(**s) for s in slots]
+
+
+# ── AI-Powered Search (MOD-022, §6.5) ────────────────────────────────
+
+
+@router.post(
+    "/providers/ai-search",
+    response_model=AISearchResponseSchema,
+    dependencies=[Depends(rate_limit_user("ai_search", 10, 60))],
+)
+async def ai_search_providers(
+    body: AISearchRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """POST /providers/ai-search — AI-powered natural language search.
+
+    MOD-022: Customer-only endpoint. Accepts a natural language query,
+    parses intent, optionally runs web search for vague queries,
+    retrieves semantically relevant reviews, and returns ranked
+    providers with optional AI summaries and reasoning.
+
+    Rate limited: 10 req / user / minute (AC-AISEARCH-014).
+    """
+    if user.role != "customer":
+        raise AppException(403, "FORBIDDEN", "AI search is only available for customers")
+
+    # Validate: must have either vehicle_id or vehicle_hint or neither
+    if body.query.strip() == "":
+        raise AppException(400, "BAD_REQUEST", "Could you describe what's wrong with your vehicle?")
+
+    from app.rag.search_service import ai_search
+
+    result = await ai_search(
+        db=db,
+        customer_id=user.id,
+        query=body.query,
+        vehicle_id=body.vehicle_id,
+        vehicle_hint=body.vehicle_hint,
+        city=body.city,
+    )
+
+    return AISearchResponseSchema(
+        providers=[
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "rating": p["rating"],
+                "distance_km": p.get("distance_km"),
+                "services": p.get("services", []),
+                "ai_summary": p.get("ai_summary"),
+                "has_ai_summary": p.get("has_ai_summary", False),
+            }
+            for p in result["providers"]
+        ],
+        reasoning=result.get("reasoning"),
+        show_reasoning=result.get("show_reasoning", False),
+        fallback_used=result.get("fallback_used", False),
+        search_session_id=result.get("search_session_id"),
+    )

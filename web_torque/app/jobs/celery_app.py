@@ -77,4 +77,9 @@ celery_app.conf.beat_schedule = {
         "task": "app.jobs.payment_jobs.reconciliation_check",
         "schedule": crontab(minute=30, hour=20),  # 02:00 IST
     },
+    # ── RAG / AI Search (MOD-022) ──────────────────────────────
+    "index-reviews-for-rag": {
+        "task": "app.jobs.rag_jobs.index_reviews_for_rag",
+        "schedule": crontab(minute=30, hour=20),  # 02:00 IST (nightly)
+    },
 }

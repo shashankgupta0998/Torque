@@ -83,6 +83,35 @@ export interface SearchProvidersParams {
 }
 
 // ---------------------------------------------------------------------------
+// AI Search types (MOD-022)
+// ---------------------------------------------------------------------------
+
+export interface AISearchRequest {
+  query: string;
+  vehicle_id?: number | null;
+  vehicle_hint?: string | null;
+  city: string;
+}
+
+export interface AISearchProviderItem {
+  id: number;
+  name: string;
+  rating: number;
+  distance_km: number | null;
+  services: string[];
+  ai_summary: string | null;
+  has_ai_summary: boolean;
+}
+
+export interface AISearchResponse {
+  providers: AISearchProviderItem[];
+  reasoning: string | null;
+  show_reasoning: boolean;
+  fallback_used: boolean;
+  search_session_id: number | null;
+}
+
+// ---------------------------------------------------------------------------
 // Service functions
 // ---------------------------------------------------------------------------
 
@@ -131,6 +160,20 @@ export async function getProviderReviews(
 ): Promise<ProviderReview[]> {
   const { data } = await api.get<ProviderReview[]>(
     `/providers/${id}/reviews`,
+  );
+  return data;
+}
+
+/**
+ * AI-powered natural language provider search.
+ * POST /providers/ai-search (MOD-022)
+ */
+export async function aiSearchProviders(
+  request: AISearchRequest,
+): Promise<AISearchResponse> {
+  const { data } = await api.post<AISearchResponse>(
+    "/providers/ai-search",
+    request,
   );
   return data;
 }

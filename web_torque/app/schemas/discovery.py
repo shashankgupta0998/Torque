@@ -1,7 +1,8 @@
 """
-Discovery schemas — MOD-010.
+Discovery schemas — MOD-010, MOD-022.
 
-DTOs for provider search, public profiles, and slot availability.
+DTOs for provider search, public profiles, slot availability,
+and AI-powered search (MOD-022).
 """
 
 from __future__ import annotations
@@ -100,3 +101,43 @@ class TimeSlot(BaseModel):
     time: str  # "09:00", "10:00" etc.
     available: bool
     reason: Optional[str] = None  # "advance_window" | "fully_booked" | "blocked_date"
+
+
+# ── AI Search (MOD-022) ─────────────────────────────────────────────
+
+
+class AISearchRequest(BaseModel):
+    """POST /providers/ai-search request body.
+
+    §6.5: Customer-only endpoint for natural language provider search.
+    """
+
+    query: str = Field(..., min_length=2, max_length=500)
+    vehicle_id: Optional[int] = None  # null if no-vehicle flow
+    vehicle_hint: Optional[str] = Field(None, max_length=200)  # only if vehicle_id is null
+    city: str = Field(..., min_length=1, max_length=100)
+
+
+class AISearchProviderItem(BaseModel):
+    """Single provider in AI search results."""
+
+    id: int
+    name: str
+    rating: float
+    distance_km: Optional[float] = None
+    services: list[str] = []
+    ai_summary: Optional[str] = None
+    has_ai_summary: bool = False
+
+
+class AISearchResponse(BaseModel):
+    """POST /providers/ai-search response.
+
+    §6.5: Includes ranked providers, optional reasoning, and session ID.
+    """
+
+    providers: list[AISearchProviderItem] = []
+    reasoning: Optional[str] = None
+    show_reasoning: bool = False
+    fallback_used: bool = False
+    search_session_id: Optional[int] = None

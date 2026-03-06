@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     SUREPASS_BASE_URL: str = "https://kyc-api.surepass.io/api/v1"
     SUREPASS_WEBHOOK_SECRET: str = ""
 
+    # ── AI Search / RAG (MOD-022) ─────────────────────────────────────
+    ANTHROPIC_API_KEY: str = ""  # For Claude LLM calls (intent + ranking + summaries)
+    OPENAI_API_KEY: str = ""  # For embeddings (text-embedding-3-small)
+    WEB_SEARCH_API_KEY: str = ""  # Serper.dev for web search
+    WEB_SEARCH_API_URL: str = "https://google.serper.dev/search"
+    RAG_LLM_MODEL: str = "claude-sonnet-4-20250514"
+    RAG_EMBEDDING_MODEL: str = "text-embedding-3-small"
+    RAG_EMBEDDING_DIMENSIONS: int = 1536
+    RAG_SIMILARITY_THRESHOLD: float = 0.78  # Min cosine similarity for AI summary
+    RAG_TOP_K_CHUNKS: int = 10  # Chunks retrieved per search
+    RAG_SEARCH_CACHE_TTL: int = 86400  # 24 hours
+
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8"}
 
 

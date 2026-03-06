@@ -92,6 +92,7 @@ Vehicle owners complete a mandatory one-time Aadhaar KYC and per-vehicle RC veri
 | MOD-019 | Disputes | /app/routers/disputes.py | /src/modules/disputes | MOD-001–MOD-005, MOD-011 | P3 |
 | MOD-020 | Admin Portal | /app/routers/admin.py | /src/modules/admin | MOD-001–MOD-019 | P3 |
 | MOD-021 | Analytics | /app/routers/analytics.py | /src/modules/analytics | MOD-001–MOD-020 | P3 |
+| MOD-022 | AI Search (RAG) | /app/rag/ + /app/routers/providers.py (ai-search) | /src/portals/customer/components/discovery/ | MOD-010, MOD-015, MOD-018 | P3 |
 
 ### Build Order — follows Impl Plan v1.0 priority
 
@@ -1351,12 +1352,14 @@ async def dispatch(event_type: str, booking_id: int, recipients: list[dict]) -> 
 | `pickup_reminder_driver` | every 5 min | every 5 min | Send in-app + SMS reminder to drivers with tasks in `assigned` status where `pickup_time` is within 30 min |
 | `reconciliation_check` | cron(20:30 daily) | 02:00 IST | Compare Razorpay settlement report vs `PaymentEvents`; log mismatches to `ReconciliationAlerts` |
 | `recalculate_ranking_scores` | cron(21:30 daily) | 03:00 IST | Recalculate 60 % base `ranking_score`, `rating_score`, `review_count`, `acceptance_rate_30d` for all active providers |
+| `index_reviews_for_rag` | cron(20:30 daily) | 02:00 IST | (MOD-022) Embed un-indexed reviews into `rag_chunks` table via OpenAI `text-embedding-3-small`; skipped when `OPENAI_API_KEY` is empty |
 
 **Triggered jobs (event-driven, not scheduled):**
 - `refund_booking_fee(booking_id)` — fired on any cancellation that qualifies for a refund; 5 × exponential backoff (30 s → 60 s → 120 s → 240 s → 480 s); dead-letter to `FailedJobs` after all retries
 - `send_notification(user_id, event_type, booking_id, vars)` — fired after every state change; decoupled from the main request thread
 - `send_email(to, subject, body)` — fired for email-eligible notification events; 3 × retry (5 min, 15 min, 60 min)
 - `send_sms(to_encrypted_phone, message)` — fired for SMS-eligible events; 3 × retry (5 min, 15 min, 60 min)
+- `reindex_provider_reviews(provider_id)` — (MOD-022) fired after new review submission; re-embeds all reviews for that provider into `rag_chunks`
 
 ---
 
@@ -1764,3 +1767,121 @@ For admin and provider data tables with 5+ columns, apply progressive column hid
 For filter bars: inputs use `w-full sm:w-auto sm:min-w-[140px]` to stack full-width on mobile, inline on tablet+.
 
 For title bars with action buttons: use `flex flex-col sm:flex-row sm:items-center justify-between gap-3` to stack on mobile, inline on tablet+.
+
+---
+
+## §17 — MOD-022: AI-Powered Search (RAG Pipeline)
+
+### §17.1 Overview
+
+MOD-022 adds natural language AI search to the customer Provider Discovery page. Customers type a symptom or service description (e.g., "my car is making a grinding noise when I brake") and the system:
+
+1. Parses the query into structured intent (symptom, urgency, service category hints)
+2. Optionally searches the web for vehicle-specific causes (vague/symptom-based queries)
+3. Retrieves semantically relevant reviews from a pgvector-indexed `rag_chunks` table
+4. Ranks providers using a weighted scoring model
+5. Synthesizes per-provider AI summaries and reasoning via LLM
+6. Returns ranked results with optional "Why these results?" accordion
+
+**Endpoint:** `POST /providers/ai-search`
+**Auth:** Customer-only (JWT required)
+**Rate limit:** 10 req / user / minute
+
+### §17.2 API Contract
+
+```
+POST /providers/ai-search
+Content-Type: application/json
+Authorization: Bearer <token>
+
+Request:
+{
+  "query": string (2–500 chars, required),
+  "vehicle_id": int | null,
+  "vehicle_hint": string | null (max 200 chars),
+  "city": string (required)
+}
+
+Response:
+{
+  "providers": [
+    {
+      "id": int,
+      "name": string,
+      "rating": float,
+      "distance_km": float | null,
+      "services": string[],
+      "ai_summary": string | null,
+      "has_ai_summary": boolean
+    }
+  ],
+  "reasoning": string | null,
+  "show_reasoning": boolean,
+  "fallback_used": boolean,
+  "search_session_id": int | null
+}
+```
+
+### §17.3 Vehicle Disambiguation Flow
+
+| Customer vehicles | Behavior |
+|---|---|
+| 0 vehicles | Show `VehicleHintInput` — free text "Honda City 2021" or skip |
+| 1 vehicle | Auto-select, skip picker |
+| 2+ vehicles | Show `VehiclePickerModal` — select which vehicle |
+
+### §17.4 Backend Pipeline (app/rag/)
+
+| Module | File | Responsibility |
+|---|---|---|
+| Intent Parser | `intent_parser.py` | LLM-based query → `ParsedIntent` (symptom, is_vague, service hints, urgency) |
+| Web Searcher | `web_searcher.py` | Serper.dev API for vehicle symptom causes; Redis-cached 24h |
+| Review Retriever | `review_retriever.py` | pgvector cosine similarity on `rag_chunks`; OpenAI embeddings |
+| Context Builder | `context_builder.py` | Merges intent + web + history + reviews into LLM prompt |
+| Provider Ranker | `provider_ranker.py` | Weighted scoring: review_relevance(35%) + bayesian_rating(25%) + service_match(20%) + proximity(15%) + history(5%) |
+| Search Service | `search_service.py` | Main orchestrator — runs all steps, calls LLM synthesis, saves session |
+
+### §17.5 Data Tables
+
+**`rag_chunks`** — Stores embedded review text for semantic search:
+- `id`, `source_type` ('review'), `source_id` (FK reviews.id), `provider_id` (FK service_providers.id)
+- `content` (text), `embedding` (vector(1536) or JSONB fallback), `metadata` (JSONB)
+- Indexed: ivfflat cosine similarity, provider_id, source_type+source_id
+
+**`search_sessions`** — Analytics for every AI search:
+- `id`, `customer_id`, `raw_query`, `vehicle_id`, `vehicle_hint`
+- `inferred_causes`, `inferred_categories`, `provider_ids_returned`, `reasoning_text`
+- `created_at`
+
+### §17.6 Dev Mode
+
+All pipeline modules detect dev mode when their respective API keys are empty:
+- `ANTHROPIC_API_KEY` empty → `intent_parser` uses keyword matching; `search_service` uses template reasoning
+- `OPENAI_API_KEY` empty → `review_retriever` returns keyword-matched mock reviews; `rag_jobs` skips embedding
+- `WEB_SEARCH_API_KEY` empty → `web_searcher` returns mock causes based on query keywords
+
+### §17.7 Frontend Components
+
+| Component | File | Purpose |
+|---|---|---|
+| `AISearchBar` | `discovery/AISearchBar.tsx` | Replaces old search + filter chips; Sparkles icon input |
+| `VehiclePickerModal` | `discovery/VehiclePickerModal.tsx` | Modal for multi-vehicle customers |
+| `VehicleHintInput` | `discovery/VehicleHintInput.tsx` | Free text vehicle input (no-vehicle customers) |
+| `AnalysingLoader` | `discovery/AnalysingLoader.tsx` | 3 skeleton cards + cycling status messages |
+| `WhyTheseResults` | `discovery/WhyTheseResults.tsx` | Collapsible reasoning accordion |
+| `AIProviderCard` | `discovery/AIProviderCard.tsx` | Provider card with AI summary |
+| `AddVehicleNudge` | `discovery/AddVehicleNudge.tsx` | Dismissible banner for no-vehicle customers |
+
+### §17.8 Configuration (env vars)
+
+```
+ANTHROPIC_API_KEY=        # Claude LLM for intent parsing + synthesis
+OPENAI_API_KEY=           # text-embedding-3-small for review embeddings
+WEB_SEARCH_API_KEY=       # Serper.dev for web search
+RAG_LLM_MODEL=claude-sonnet-4-20250514
+RAG_EMBEDDING_MODEL=text-embedding-3-small
+RAG_EMBEDDING_DIMENSIONS=1536
+RAG_SIMILARITY_THRESHOLD=0.78
+RAG_TOP_K_CHUNKS=10
+RAG_SEARCH_CACHE_TTL=86400
+```
