@@ -1,0 +1,47 @@
+# ── Core Framework ────────────────────────────────────────────────────
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.9.0
+pydantic-settings>=2.5.0
+email-validator>=2.0.0
+
+# ── Database + ORM ────────────────────────────────────────────────────
+sqlalchemy[asyncio]>=2.0.35
+asyncpg>=0.30.0
+alembic>=1.14.0
+greenlet>=3.1.0
+
+# ── Encryption ────────────────────────────────────────────────────────
+cryptography>=43.0.0
+
+# ── Auth ──────────────────────────────────────────────────────────────
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+bcrypt>=4.2.0
+
+# ── Redis ─────────────────────────────────────────────────────────────
+redis>=5.2.0
+aioredis>=2.0.0
+
+# ── Background Tasks ──────────────────────────────────────────────────
+celery[redis]>=5.4.0
+
+# ── HTTP Client (Surepass, external APIs) ─────────────────────────────
+httpx>=0.27.0
+
+# ── Payments ──────────────────────────────────────────────────────────
+razorpay>=1.4.2
+
+# ── Fuzzy Matching (Vehicle RC name match — BR-VEH-004) ───────────────
+thefuzz>=0.22.0
+python-Levenshtein>=0.25.0
+
+# ── Storage ───────────────────────────────────────────────────────────
+boto3>=1.35.0
+
+# ── Observability ─────────────────────────────────────────────────────
+sentry-sdk[fastapi]>=2.14.0
+
+# ── Testing ───────────────────────────────────────────────────────────
+pytest>=8.3.0
+pytest-asyncio>=0.24.0

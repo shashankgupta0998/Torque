@@ -1,0 +1,158 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'DM Sans', system-ui, sans-serif;
+
+  --color-brand: var(--color-brand-val);
+  --color-brand-hover: var(--color-brand-hover-val);
+  --color-brand-light: var(--color-brand-light-val);
+  --color-brand-muted: var(--color-brand-muted-val);
+
+  --color-surface-page: var(--color-bg-page);
+  --color-surface: var(--color-bg-surface);
+  --color-surface-subtle: var(--color-bg-subtle);
+  --color-surface-input: var(--color-bg-input);
+
+  --color-border: var(--color-border-val);
+  --color-border-strong: var(--color-border-strong-val);
+
+  --color-content-heading: var(--color-text-heading);
+  --color-content-body: var(--color-text-body);
+  --color-content-secondary: var(--color-text-secondary);
+  --color-content-muted: var(--color-text-muted);
+  --color-content-disabled: var(--color-text-disabled);
+  --color-content-inverse: var(--color-text-inverse);
+
+  --color-status-pending-bg: var(--status-pending-bg);
+  --color-status-pending-text: var(--status-pending-text);
+  --color-status-confirmed-bg: var(--status-confirmed-bg);
+  --color-status-confirmed-text: var(--status-confirmed-text);
+  --color-status-progress-bg: var(--status-progress-bg);
+  --color-status-progress-text: var(--status-progress-text);
+  --color-status-awaiting-bg: var(--status-awaiting-bg);
+  --color-status-awaiting-text: var(--status-awaiting-text);
+  --color-status-ready-bg: var(--status-ready-bg);
+  --color-status-ready-text: var(--status-ready-text);
+  --color-status-completed-bg: var(--status-completed-bg);
+  --color-status-completed-text: var(--status-completed-text);
+  --color-status-cancelled-bg: var(--status-cancelled-bg);
+  --color-status-cancelled-text: var(--status-cancelled-text);
+
+  --color-success: var(--color-success-val);
+  --color-success-bg: var(--color-success-bg-val);
+  --color-warning: var(--color-warning-val);
+  --color-warning-bg: var(--color-warning-bg-val);
+  --color-error: var(--color-error-val);
+  --color-error-bg: var(--color-error-bg-val);
+  --color-info: var(--color-info-val);
+  --color-info-bg: var(--color-info-bg-val);
+
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.10);
+  --shadow-lg: 0 8px 24px rgba(0,0,0,0.12);
+  --shadow-xl: 0 16px 48px rgba(0,0,0,0.15);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+}
+
+:root {
+  /* LIGHT THEME defaults */
+  --color-brand-val: #1E40AF;
+  --color-brand-hover-val: #1E3A8A;
+  --color-brand-light-val: #EFF6FF;
+  --color-brand-muted-val: #BFDBFE;
+  --color-bg-page: #F9FAFB;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-subtle: #F3F4F6;
+  --color-bg-input: #FFFFFF;
+  --color-border-val: #E5E7EB;
+  --color-border-strong-val: #D1D5DB;
+  --color-text-heading: #111827;
+  --color-text-body: #374151;
+  --color-text-secondary: #6B7280;
+  --color-text-muted: #9CA3AF;
+  --color-text-disabled: #D1D5DB;
+  --color-text-inverse: #FFFFFF;
+
+  --status-pending-bg: #FEF3C7;
+  --status-pending-text: #B45309;
+  --status-confirmed-bg: #DBEAFE;
+  --status-confirmed-text: #1D4ED8;
+  --status-progress-bg: #EDE9FE;
+  --status-progress-text: #7C3AED;
+  --status-awaiting-bg: #FFEDD5;
+  --status-awaiting-text: #C2410C;
+  --status-ready-bg: #DCFCE7;
+  --status-ready-text: #15803D;
+  --status-completed-bg: #F3F4F6;
+  --status-completed-text: #374151;
+  --status-cancelled-bg: #FEE2E2;
+  --status-cancelled-text: #B91C1C;
+
+  --color-success-val: #16A34A;
+  --color-success-bg-val: #F0FDF4;
+  --color-warning-val: #D97706;
+  --color-warning-bg-val: #FFFBEB;
+  --color-error-val: #DC2626;
+  --color-error-bg-val: #FEF2F2;
+  --color-info-val: #2563EB;
+  --color-info-bg-val: #EFF6FF;
+}
+
+.dark {
+  --color-brand-val: #3B82F6;
+  --color-brand-hover-val: #60A5FA;
+  --color-brand-light-val: #1E3A5F;
+  --color-brand-muted-val: #1E40AF;
+  --color-bg-page: #0F172A;
+  --color-bg-surface: #1E293B;
+  --color-bg-subtle: #334155;
+  --color-bg-input: #1E293B;
+  --color-border-val: #334155;
+  --color-border-strong-val: #475569;
+  --color-text-heading: #F1F5F9;
+  --color-text-body: #CBD5E1;
+  --color-text-secondary: #94A3B8;
+  --color-text-muted: #64748B;
+  --color-text-disabled: #475569;
+  --color-text-inverse: #0F172A;
+
+  --status-pending-bg: #422006;
+  --status-pending-text: #FCD34D;
+  --status-confirmed-bg: #1E3A5F;
+  --status-confirmed-text: #93C5FD;
+  --status-progress-bg: #2E1065;
+  --status-progress-text: #C4B5FD;
+  --status-awaiting-bg: #431407;
+  --status-awaiting-text: #FDBA74;
+  --status-ready-bg: #052E16;
+  --status-ready-text: #86EFAC;
+  --status-completed-bg: #1E293B;
+  --status-completed-text: #94A3B8;
+  --status-cancelled-bg: #450A0A;
+  --status-cancelled-text: #FCA5A5;
+
+  --color-success-val: #4ADE80;
+  --color-success-bg-val: #052E16;
+  --color-warning-val: #FCD34D;
+  --color-warning-bg-val: #422006;
+  --color-error-val: #F87171;
+  --color-error-bg-val: #450A0A;
+  --color-info-val: #60A5FA;
+  --color-info-bg-val: #1E3A5F;
+
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.40), 0 1px 2px rgba(0,0,0,0.30);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.50);
+  --shadow-lg: 0 8px 24px rgba(0,0,0,0.55);
+  --shadow-xl: 0 16px 48px rgba(0,0,0,0.60);
+}
+
+body {
+  font-family: 'DM Sans', system-ui, sans-serif;
+  background-color: var(--color-bg-page);
+  color: var(--color-text-body);
+  transition: background-color 200ms ease, color 200ms ease;
+}
