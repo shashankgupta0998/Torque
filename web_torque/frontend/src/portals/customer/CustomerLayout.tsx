@@ -11,6 +11,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { Avatar, ThemeToggle } from '@/design-system'
+import AgentWidget from './components/agent/AgentWidget'
 import { useAuthStore } from '@/stores/authStore'
 import { useNotificationStore } from '@/stores/notificationStore'
 import { useNotificationPoll } from '@/hooks/useNotificationPoll'
@@ -186,6 +187,9 @@ export default function CustomerLayout() {
           ))}
         </div>
       </nav>
+
+      {/* Vehicle Maintenance Agent — floating chat widget (MOD-023B) */}
+      {user.kyc_status === 'verified' && <AgentWidget />}
     </div>
   )
 }

@@ -1,9 +1,9 @@
 """
-Admin portal router — MOD-016 + MOD-017 + MOD-019 + MOD-020, SPECS SS4.14.
+Admin portal router — MOD-016 + MOD-017 + MOD-019 + MOD-020 + MOD-023A, SPECS SS4.14.
 
 Admin-only endpoints for monthly invoices, provider slabs, disputes,
 provider management, booking management, platform config, audit trail,
-and reconciliation alerts.
+reconciliation alerts, and vehicle data scrape queue.
 
 BR-SEC-005: AdminLog written BEFORE action (log-before-act).
 BR-PAY-009: Provider invoice_status reinstated on settle.
@@ -32,6 +32,11 @@ from app.repositories import admin_repo, booking_repo, provider_repo
 from app.repositories import dispute_repo
 from app.repositories import monthly_invoice_repo
 from app.repositories import user_repo
+from app.schemas.scrape import (
+    ScrapeQueueActionDTO as _ScrapeQueueActionDTO,
+    VehicleDocumentCreateDTO as _VehicleDocumentCreateDTO,
+    VehicleDocumentUpdateDTO as _VehicleDocumentUpdateDTO,
+)
 from app.schemas.admin import (
     AdminBookingResponse,
     AdminLogResponse,
@@ -916,3 +921,354 @@ async def resolve_reconciliation_alert(
         raise
 
     return ReconciliationAlertResponse.model_validate(alert)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Vehicle Data Scrape Queue (MOD-023A)
+# ══════════════════════════════════════════════════════════════════════
+
+
+@router.get(
+    "/admin/scrape-queue",
+    response_model=PaginatedResponse,
+)
+async def list_scrape_queue(
+    status: Optional[str] = Query("pending", description="Filter by status"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """GET /admin/scrape-queue — list scrape approval queue items.
+
+    Bearer (admin). Returns pending items with diff data for review.
+    """
+    from app.repositories import scrape_repo as sr
+    from app.schemas.scrape import ScrapeQueueItemResponse
+
+    offset = (page - 1) * page_size
+
+    items, total = await sr.get_queue_items(
+        db, status=status, limit=page_size, offset=offset
+    )
+
+    # Enrich with source info
+    data = []
+    for item in items:
+        resp = ScrapeQueueItemResponse.model_validate(item)
+        # Eagerly load source if relationship not loaded
+        if item.source_id:
+            source = await sr.get_source_by_id(db, item.source_id)
+            if source:
+                resp.make = source.make
+                resp.model = source.model
+                resp.year = source.year
+                resp.source_type = source.source_type
+                resp.source_url = source.url
+        data.append(resp)
+
+    return PaginatedResponse(
+        data=data,
+        meta=PaginationMeta(
+            page=page,
+            page_size=page_size,
+            total=total,
+            total_pages=math.ceil(total / page_size) if page_size else 0,
+        ),
+    )
+
+
+@router.get(
+    "/admin/scrape-queue/{queue_id}",
+    response_model=dict,
+)
+async def get_scrape_queue_item(
+    queue_id: int,
+    user: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """GET /admin/scrape-queue/{id} — get a single queue item with full diff.
+
+    Bearer (admin).
+    """
+    from app.repositories import scrape_repo as sr
+    from app.schemas.scrape import ScrapeQueueItemResponse
+
+    item = await sr.get_queue_item_by_id(db, queue_id)
+    if item is None:
+        raise AppException(404, "NOT_FOUND", f"Queue item #{queue_id} not found")
+
+    resp = ScrapeQueueItemResponse.model_validate(item)
+
+    # Enrich with source info
+    source = await sr.get_source_by_id(db, item.source_id)
+    if source:
+        resp.make = source.make
+        resp.model = source.model
+        resp.year = source.year
+        resp.source_type = source.source_type
+        resp.source_url = source.url
+
+    return resp.model_dump()
+
+
+@router.patch(
+    "/admin/scrape-queue/{queue_id}",
+    response_model=dict,
+)
+async def action_scrape_queue_item(
+    queue_id: int,
+    body: _ScrapeQueueActionDTO,
+    user: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """PATCH /admin/scrape-queue/{id} — approve or reject a queue item.
+
+    Bearer (admin).
+    On approve: calls document_merger to atomically merge into vehicle_documents.
+    On reject: marks item as rejected, fingerprint retained.
+    BR-SEC-005: AdminLog written BEFORE action (log-before-act).
+    """
+    from app.repositories import scrape_repo as sr
+    from app.scraping.approval_queue import reject_item
+    from app.scraping.document_merger import merge_approved_item
+
+    item = await sr.get_queue_item_by_id(db, queue_id)
+    if item is None:
+        raise AppException(404, "NOT_FOUND", f"Queue item #{queue_id} not found")
+
+    if item.status != "pending":
+        raise AppException(409, "CONFLICT", f"Queue item is already {item.status}")
+
+    # BR-SEC-005: Log-before-act
+    log = AdminLog(
+        admin_id=user.id,
+        action=f"scrape_queue_{body.action}",
+        entity_type="scrape_approval_queue",
+        entity_id=queue_id,
+        note=body.admin_notes or f"Action: {body.action}",
+        result="pending",
+    )
+    db.add(log)
+    await db.flush()
+
+    try:
+        if body.action == "approve":
+            doc = await merge_approved_item(
+                db,
+                item,
+                admin_id=user.id,
+                edited_data=body.edited_data,
+            )
+            log.result = "success"
+            await db.commit()
+            await db.refresh(doc)
+            return {
+                "success": True,
+                "action": "approved",
+                "vehicle_document_id": doc.id,
+                "version": doc.version,
+            }
+        else:  # reject
+            await reject_item(
+                db,
+                queue_id,
+                admin_id=user.id,
+                admin_notes=body.admin_notes,
+            )
+            log.result = "success"
+            await db.commit()
+            return {"success": True, "action": "rejected"}
+    except Exception:
+        log.result = "failed"
+        await db.commit()
+        raise
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Vehicle Documents (MOD-023A — admin CRUD)
+# ══════════════════════════════════════════════════════════════════════
+
+
+@router.get(
+    "/admin/vehicle-documents",
+    response_model=PaginatedResponse,
+)
+async def list_vehicle_documents(
+    status: Optional[str] = Query(None, description="Filter by status"),
+    make: Optional[str] = Query(None, description="Filter by make"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """GET /admin/vehicle-documents — list vehicle documents.
+
+    Bearer (admin). Returns paginated list of vehicle documents.
+    """
+    from app.repositories import vehicle_doc_repo as vdr
+    from app.schemas.scrape import VehicleDocumentResponse
+
+    offset = (page - 1) * page_size
+    docs, total = await vdr.list_documents(
+        db, status=status, make=make, limit=page_size, offset=offset
+    )
+
+    return PaginatedResponse(
+        data=[VehicleDocumentResponse.model_validate(d) for d in docs],
+        meta=PaginationMeta(
+            page=page,
+            page_size=page_size,
+            total=total,
+            total_pages=math.ceil(total / page_size) if page_size else 0,
+        ),
+    )
+
+
+@router.post(
+    "/admin/vehicle-documents",
+    response_model=dict,
+    status_code=201,
+)
+async def create_vehicle_document(
+    body: _VehicleDocumentCreateDTO,
+    user: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """POST /admin/vehicle-documents — manually create a vehicle document.
+
+    Bearer (admin). Used for manual data entry.
+    BR-SEC-005: AdminLog written BEFORE action (log-before-act).
+    """
+    from app.repositories import vehicle_doc_repo as vdr
+    from app.models.vehicle_document import VehicleDocument
+    from app.schemas.scrape import VehicleDocumentResponse
+
+    # Check for duplicates
+    existing = await vdr.find_by_identity(db, body.make, body.model, body.year, body.fuel_type)
+    if existing:
+        raise AppException(
+            409, "CONFLICT",
+            f"Document already exists for {body.make} {body.model}"
+            + (f" {body.year}" if body.year else ""),
+        )
+
+    # BR-SEC-005: Log-before-act
+    log = AdminLog(
+        admin_id=user.id,
+        action="vehicle_document_create",
+        entity_type="vehicle_document",
+        entity_id=0,
+        note=f"Creating doc for {body.make} {body.model} {body.year or 'general'}",
+        result="pending",
+    )
+    db.add(log)
+    await db.flush()
+
+    try:
+        doc_type = "type_b" if body.year is None else "type_a"
+        doc = VehicleDocument(
+            make=body.make,
+            model=body.model,
+            year=body.year,
+            fuel_type=body.fuel_type,
+            doc_type=doc_type,
+            content=body.content,
+            status="active",
+        )
+        db.add(doc)
+        await db.flush()
+        await db.refresh(doc)
+
+        log.entity_id = doc.id
+        log.result = "success"
+        await db.commit()
+    except Exception:
+        log.result = "failed"
+        await db.commit()
+        raise
+
+    return VehicleDocumentResponse.model_validate(doc).model_dump()
+
+
+@router.patch(
+    "/admin/vehicle-documents/{doc_id}",
+    response_model=dict,
+)
+async def update_vehicle_document(
+    doc_id: int,
+    body: _VehicleDocumentUpdateDTO,
+    user: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """PATCH /admin/vehicle-documents/{id} — update a vehicle document.
+
+    Bearer (admin). Used for inline editing of document content.
+    BR-SEC-005: AdminLog written BEFORE action (log-before-act).
+    """
+    from app.repositories import vehicle_doc_repo as vdr
+    from app.schemas.scrape import VehicleDocumentResponse
+
+    doc = await vdr.get_by_id(db, doc_id)
+    if doc is None:
+        raise AppException(404, "NOT_FOUND", f"Vehicle document #{doc_id} not found")
+
+    # BR-SEC-005: Log-before-act
+    log = AdminLog(
+        admin_id=user.id,
+        action="vehicle_document_update",
+        entity_type="vehicle_document",
+        entity_id=doc_id,
+        note=f"Updating {doc.make} {doc.model} {doc.year or 'general'}",
+        result="pending",
+    )
+    db.add(log)
+    await db.flush()
+
+    try:
+        if body.content is not None:
+            doc.content = body.content
+            doc.version = doc.version + 1
+        if body.status is not None:
+            doc.status = body.status
+
+        await db.flush()
+        await db.refresh(doc)
+
+        log.result = "success"
+        await db.commit()
+    except Exception:
+        log.result = "failed"
+        await db.commit()
+        raise
+
+    return VehicleDocumentResponse.model_validate(doc).model_dump()
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Customer Memory (MOD-023B — admin read-only view)
+# ══════════════════════════════════════════════════════════════════════
+
+
+@router.get(
+    "/admin/customers/{customer_id}/memory",
+    response_model=list[dict],
+)
+async def get_customer_memory(
+    customer_id: int,
+    user: User = Depends(require_role("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """GET /admin/customers/{id}/memory — view a customer's memory summaries.
+
+    Bearer (admin). Read-only. Memory summaries accumulate forever (RULE-V1.1-006).
+    """
+    from app.agent.memory_manager import load_memories
+
+    # Verify customer exists
+    customer = await db.get(User, customer_id)
+    if customer is None or customer.role != "customer":
+        raise AppException(404, "NOT_FOUND", "Customer not found")
+
+    summaries = await load_memories(db, customer_id)
+    return summaries

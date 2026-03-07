@@ -49,6 +49,17 @@ class Settings(BaseSettings):
     RAG_TOP_K_CHUNKS: int = 10  # Chunks retrieved per search
     RAG_SEARCH_CACHE_TTL: int = 86400  # 24 hours
 
+    # ── Scraping Pipeline (MOD-023A) ─────────────────────────────────
+    SCRAPING_USER_AGENT: str = ""  # Empty = dev mode (mock data)
+    SCRAPING_REQUEST_TIMEOUT: int = 30  # seconds
+    SCRAPING_MAX_CONCURRENT: int = 5  # max parallel scrape requests
+    SCRAPING_RETRY_ATTEMPTS: int = 3  # retries per failed scrape
+
+    # ── Vehicle Maintenance Agent (MOD-023B) ─────────────────────────
+    CHATBOT_LLM_MODEL: str = "claude-sonnet-4-20250514"
+    CHATBOT_MAX_HISTORY_MESSAGES: int = 20  # last N messages in active context
+    CHATBOT_SESSION_TTL: int = 3600  # 1 hour session inactivity timeout (seconds)
+
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8"}
 
 

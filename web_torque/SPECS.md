@@ -92,7 +92,9 @@ Vehicle owners complete a mandatory one-time Aadhaar KYC and per-vehicle RC veri
 | MOD-019 | Disputes | /app/routers/disputes.py | /src/modules/disputes | MOD-001–MOD-005, MOD-011 | P3 |
 | MOD-020 | Admin Portal | /app/routers/admin.py | /src/modules/admin | MOD-001–MOD-019 | P3 |
 | MOD-021 | Analytics | /app/routers/analytics.py | /src/modules/analytics | MOD-001–MOD-020 | P3 |
-| MOD-022 | AI Search (RAG) | /app/rag/ + /app/routers/providers.py (ai-search) | /src/portals/customer/components/discovery/ | MOD-010, MOD-015, MOD-018 | P3 |
+| MOD-022 | AI Search (RAG) | /app/rag/ + /app/routers/providers.py (ai-search) | /src/portals/customer/components/discovery/ | MOD-010, MOD-015, MOD-018 | P4 |
+| MOD-023A | Vehicle Doc Scraping Pipeline | /app/scraping/ + /app/routers/admin.py | /src/modules/admin/scrape-queue/ | MOD-018, MOD-020 | P4 |
+| MOD-023B | Vehicle Maintenance Agent | /app/agent/ + /app/routers/agent.py | /src/modules/agent/ | MOD-007, MOD-011, MOD-023A | P4 |
 
 ### Build Order — follows Impl Plan v1.0 priority
 
@@ -1885,3 +1887,172 @@ RAG_SIMILARITY_THRESHOLD=0.78
 RAG_TOP_K_CHUNKS=10
 RAG_SEARCH_CACHE_TTL=86400
 ```
+
+---
+
+## §18 — v1.1 Module Specifications
+
+### §18.1 MOD-022 — AI Search
+
+**Purpose:** Replaces the existing provider search bar and all filter chips in the
+customer portal discovery page with a single AI-powered natural language input.
+
+**Spec document:** torqe-ai-search-spec.md (authoritative — read it fully)
+
+**Key rules:**
+- Customer portal only (/customer/*)
+- Existing name + city + service type filters removed entirely
+- All filtering handled by AI pipeline
+- Queries vehicle_documents for context (Type A → Type B hierarchy)
+- Uses pgvector (rag_chunks table) for semantic review matching
+- Web search used for vague query diagnosis — cached 24h in Redis per (make, model, year, symptom)
+- Writes every search to search_sessions for analytics
+- 4 customer flows: multi-vehicle, single vehicle, no vehicle, new customer
+- Fallback: if zero providers pass filters, return top-rated nearby + fallback_used=true
+
+**New files:**
+```
+app/rag/intent_parser.py
+app/rag/web_searcher.py
+app/rag/review_retriever.py
+app/rag/context_builder.py
+app/rag/provider_ranker.py
+app/rag/search_service.py
+app/jobs/rag_jobs.py (index_reviews_for_rag)
+frontend/src/portals/customer/components/discovery/AISearchBar.tsx
+frontend/src/portals/customer/components/discovery/VehiclePickerModal.tsx
+frontend/src/portals/customer/components/discovery/VehicleHintInput.tsx
+frontend/src/portals/customer/components/discovery/AnalysingLoader.tsx
+frontend/src/portals/customer/components/discovery/WhyTheseResults.tsx
+frontend/src/portals/customer/components/discovery/AddVehicleNudge.tsx
+```
+
+**New endpoint:**
+POST /providers/ai-search — customer (kyc_verified), 10/min rate limit
+
+**New DB tables:** rag_chunks, search_sessions (requires pgvector extension)
+
+**Ranking formula (provider_ranker.py):**
+- 35% semantic review relevance (pgvector cosine similarity)
+- 25% existing Bayesian rating score
+- 20% has inferred service category
+- 15% proximity
+- 5% customer has previously booked this provider
+
+**AC reference:** torqe-ai-search-spec.md §13 (AC-AISEARCH-001 through AC-AISEARCH-015)
+
+---
+
+### §18.2 MOD-023A — Vehicle Document Scraping Pipeline
+
+**Purpose:** Weekly automated scraping of vehicle data from 4 sources with
+SHA-256 deduplication, diff-based admin approval queue, and merge into
+vehicle_documents table.
+
+**Spec document:** torqe-support-chatbot-spec.md (authoritative — read it fully)
+
+**Key rules:**
+- Celery Beat schedule: Monday 12:00 AM IST (Sunday 18:30 UTC)
+- No manual trigger endpoint — schedule only
+- SHA-256 hash fingerprint per source URL — same hash = skip entirely
+- Only the diff is queued for admin review (never the full document)
+- Admin reviews grouped by vehicle (make + model + year)
+- Admin can edit inline before approving
+- Approved data → merged into vehicle_documents atomically
+- Rejected data → discarded permanently (fingerprint retained)
+- After scrape: in-app notification to all admins if queue has new items
+- While pending: chatbot/agent uses last approved vehicle_documents data
+
+**Sources scraped:**
+- Manufacturer India websites (Honda, Maruti, Hyundai, etc.)
+- Carwale.com
+- Zigwheels.com
+- Team-BHP wiki
+
+**Document types:**
+- Type A: specific (make + model + year) — priority
+- Type B: general (make + model, year = NULL) — fallback
+
+**New files:**
+```
+app/scraping/base_scraper.py
+app/scraping/scraper_registry.py
+app/scraping/diff_engine.py
+app/scraping/approval_queue.py
+app/scraping/document_merger.py
+app/scraping/scrapers/manufacturer.py
+app/scraping/scrapers/carwale.py
+app/scraping/scrapers/zigwheels.py
+app/scraping/scrapers/teambhp.py
+app/repositories/vehicle_doc_repo.py
+app/repositories/scrape_repo.py
+app/jobs/rag_jobs.py (scrape_vehicle_documents)
+frontend/src/portals/admin/pages/ScrapeQueueList.tsx
+frontend/src/portals/admin/pages/VehicleReviewPanel.tsx
+frontend/src/portals/admin/components/DiffFieldView.tsx
+```
+
+**New DB tables:** vehicle_documents, scrape_sources, scrape_fingerprints,
+scrape_approval_queue
+
+---
+
+### §18.3 MOD-023B — Vehicle Maintenance Agent
+
+**Purpose:** Conversational AI agent (not a Q&A bot) in the customer portal
+that acts as a personal vehicle maintenance expert. Covers 6 topic areas.
+Has cross-session memory via summarisation. Supports 5 rich card types.
+
+**Spec document:** torqe-vehicle-maintenance-agent-spec.md (authoritative)
+
+**Key rules:**
+- Customer portal only — floating widget on all customer pages
+- Vehicle maintenance topics ONLY — all other topics explicitly rejected
+- Knowledge source: vehicle_documents ONLY — no web search at query time
+- Discusses any vehicle mentioned (verified or unverified)
+- Fallback hierarchy: Type A → Type B → graceful message (never silent failure)
+- Cross-session memory: all past sessions summarised, never deleted
+- Session memory: last 20 messages in active context
+- Session expires: 1 hour inactivity
+- Rich cards: 5 types with fixed JSON schemas (see Agent spec §5)
+- Purely advisory — never initiates actions or bookings
+
+**6 topic areas:**
+1. Symptom diagnosis (noise, vibration, warning lights)
+2. Service interval reminders
+3. Service explanations (what, why, cost, duration)
+4. Warning light identification
+5. Service history tracking (from Torqe bookings)
+6. Next service estimation (history + interval calculation)
+
+**New files:**
+```
+app/agent/vehicle_doc_resolver.py
+app/agent/booking_history_fetcher.py
+app/agent/memory_manager.py
+app/agent/context_builder.py
+app/agent/response_parser.py
+app/agent/session_store.py
+app/agent/agent_service.py
+app/jobs/agent_jobs.py (summarise_session)
+app/routers/agent.py
+frontend/src/portals/customer/components/agent/AgentWidget.tsx
+frontend/src/portals/customer/components/agent/AgentPanel.tsx
+frontend/src/portals/customer/components/agent/MessageBubble.tsx
+frontend/src/portals/customer/components/agent/QuickReplyBar.tsx
+frontend/src/portals/customer/components/agent/VehiclePickerInline.tsx
+frontend/src/portals/customer/components/agent/TypingIndicator.tsx
+frontend/src/portals/customer/components/agent/cards/SymptomCard.tsx
+frontend/src/portals/customer/components/agent/cards/VehicleHealthCard.tsx
+frontend/src/portals/customer/components/agent/cards/WarningLightCard.tsx
+frontend/src/portals/customer/components/agent/cards/BookingHistoryCard.tsx
+frontend/src/portals/customer/components/agent/cards/ServiceSummaryCard.tsx
+```
+
+**New DB tables:** chat_sessions, customer_memory
+
+**New endpoints:**
+- POST /agent/message (customer kyc_verified, 30/min)
+- GET  /agent/session/{id} (customer, own only)
+- POST /agent/session/{id}/end (customer, own only)
+- GET  /admin/customers/{id}/memory (admin only)

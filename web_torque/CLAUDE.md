@@ -115,6 +115,19 @@ PHASE 5 — [parallel after Phase 4]
 PHASE 6 — [sequential]
   [ ] MOD-020  Admin Portal                        → agent:backend + agent:frontend
   [ ] MOD-021  Analytics                           → agent:backend + agent:frontend
+
+PHASE 7 — v1.1 AI Features [sequential within sub-phases]
+
+  SUB-PHASE 7A — Data Foundation [sequential — must complete before 7B/7C]
+  [ ] MOD-022-DB  pgvector + rag_chunks + search_sessions migrations → agent:db-migration
+  [ ] MOD-023-DB  vehicle_documents + scrape tables + chat + memory migrations → agent:db-migration
+
+  SUB-PHASE 7B — Scraping Pipeline [after 7A]
+  [ ] MOD-023A  Vehicle Document Scraping + Admin Approval → agent:backend + agent:frontend
+
+  SUB-PHASE 7C — AI Search + Agent [parallel, after 7A]
+  [ ] MOD-022   AI Search                                  → agent:backend + agent:frontend
+  [ ] MOD-023B  Vehicle Maintenance Agent                  → agent:backend + agent:frontend
 ```
 
 ### Task Ticket Format
@@ -180,6 +193,18 @@ Definition of Done:
 ## Phase 6
 - [ ] MOD-020 Admin Portal
 - [ ] MOD-021 Analytics
+
+## Phase 7 — v1.1 AI Features
+### 7A — Data Foundation
+- [ ] MOD-022-DB pgvector + rag_chunks + search_sessions
+- [ ] MOD-023-DB vehicle_documents + scrape tables + chat_sessions + customer_memory
+
+### 7B — Scraping Pipeline
+- [ ] MOD-023A Vehicle Document Scraping + Admin Approval UI
+
+### 7C — AI Features (parallel)
+- [ ] MOD-022  AI Search
+- [ ] MOD-023B Vehicle Maintenance Agent
 ```
 
 ---
@@ -2600,3 +2625,70 @@ kyc.dl_valid_until = date_type(2030, 12, 31)  # ✅
 ```
 
 **Known bug:** `kyc_repo.py:update_driver_dl()` passes `dl_valid_until` as a string from the Surepass API response with `# type: ignore[assignment]`. This will fail when Surepass integration goes live — must be converted to `date` first.
+
+---
+
+## Part 16 — v1.1 AI Features: Permanent Rules
+
+> These rules govern MOD-022 (AI Search), MOD-023A (Scraping Pipeline),
+> and MOD-023B (Vehicle Maintenance Agent). Treat as permanent — never remove.
+
+### 16.1 Knowledge Source Isolation
+
+The Vehicle Maintenance Agent (/app/agent/) reads ONLY from vehicle_documents
+where status = 'active'. It must NEVER call web search at query time.
+Web search is used ONLY in /app/rag/web_searcher.py (MOD-022 AI Search).
+These two modules are completely separate. Do not cross-wire them.
+
+### 16.2 Vehicle Document Fallback Hierarchy
+
+All code that looks up vehicle documents MUST follow this order:
+  1. Type A: make + model + year (specific)
+  2. Type B: make + model, year = NULL (general)
+  3. Graceful fallback with caveat message to user
+Never skip this hierarchy. Never assume a document exists.
+
+### 16.3 Scraping Idempotency — Hash Comparison
+
+The scraping pipeline uses SHA-256 content hashing. The rule is:
+- Same hash as last approved fingerprint → skip entirely, do not queue
+- Different hash → compute diff, queue only the diff for admin review
+Never queue a full document if only parts changed. Always diff first.
+
+### 16.4 Memory Summaries Are Permanent
+
+customer_memory rows are NEVER deleted, expired, or cleaned up.
+They accumulate forever per customer. Any cleanup job targeting this
+table is an ARCH violation.
+
+### 16.5 Session Store vs Persistent Memory
+
+Redis session store (session_store.py) = current session only, expires 1hr.
+customer_memory table = cross-session summaries, permanent.
+These are two separate systems. Do not conflate them.
+
+### 16.6 AI Search Replaces Discovery Filters Entirely
+
+The existing provider search bar and all filter chips (name, city, service type)
+in /src/modules/discovery/ are REMOVED and replaced by AISearchBar.tsx.
+Any code that re-introduces those filters is a regression bug.
+
+### 16.7 Pending Scrape Data is Never Customer-Visible
+
+scrape_approval_queue data must never reach any customer-facing endpoint
+or agent pipeline. Only vehicle_documents with status = 'active' is used.
+This is a data isolation rule — treat violations as security bugs.
+
+### 16.8 Rich Card Schema Contract
+
+All 5 card types (symptom_card, vehicle_health_card, warning_light_card,
+booking_history_card, service_summary_card) have fixed JSON schemas defined
+in Agent spec §5. The LLM response parser (response_parser.py) must validate
+card output against these schemas before returning to frontend.
+Frontend card components must never render a card with missing required fields.
+
+### 16.9 Rate Limits for New Endpoints
+
+POST /providers/ai-search  → 10 requests/minute per customer
+POST /agent/message        → 30 messages/minute per customer
+Both use the existing Redis sliding-window rate limiter (app/dependencies/rate_limit.py).

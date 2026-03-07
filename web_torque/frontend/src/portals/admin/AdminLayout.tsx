@@ -10,6 +10,7 @@ import {
   Settings,
   ScrollText,
   Scale,
+  Car,
   Menu,
   X,
   LogOut,
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { to: '/admin/config', label: 'Config', icon: Settings },
   { to: '/admin/logs', label: 'Audit Logs', icon: ScrollText },
   { to: '/admin/reconciliation', label: 'Reconciliation', icon: Scale },
+  { to: '/admin/scrape-queue', label: 'Vehicle Data Review', icon: Car },
 ] as const
 
 function SidebarContent({ onItemClick, onLogout }: { onItemClick?: () => void; onLogout: () => void }) {

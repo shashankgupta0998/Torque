@@ -122,6 +122,9 @@ const AuditLogs = lazy(() => import('@/portals/admin/pages/AuditLogs'))
 const ReconciliationAlerts = lazy(
   () => import('@/portals/admin/pages/ReconciliationAlerts')
 )
+const ScrapeQueue = lazy(
+  () => import('@/portals/admin/pages/ScrapeQueue')
+)
 
 // ---------------------------------------------------------------------------
 // Auth guards
@@ -286,6 +289,10 @@ export default function App() {
                   <Route
                     path="reconciliation"
                     element={<ReconciliationAlerts />}
+                  />
+                  <Route
+                    path="scrape-queue"
+                    element={<ScrapeQueue />}
                   />
                 </Route>
               </Route>

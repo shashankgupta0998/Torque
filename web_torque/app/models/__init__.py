@@ -31,3 +31,12 @@ from app.models.notification import Notification  # noqa: F401
 
 # ── Admin / platform ──────────────────────────────────────────────────
 from app.models.admin import AdminLog, PlatformConfig, FailedJob  # noqa: F401
+
+# ── v1.1 AI Features ─────────────────────────────────────────────────
+from app.models.vehicle_document import VehicleDocument  # noqa: F401
+from app.models.scrape import (  # noqa: F401
+    ScrapeSource,
+    ScrapeFingerprint,
+    ScrapeApprovalQueue,
+)
+from app.models.chat import ChatSession, CustomerMemory  # noqa: F401

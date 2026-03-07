@@ -25,6 +25,7 @@ from app.routers.providers import router as providers_router
 from app.routers.quote_requests import router as quote_requests_router
 from app.routers.reviews import router as reviews_router
 from app.routers.services import router as services_router
+from app.routers.agent import router as agent_router
 from app.routers.webhooks import router as webhooks_router
 
 app = FastAPI(
@@ -51,6 +52,7 @@ app.add_exception_handler(AppException, app_exception_handler)  # type: ignore[a
 # ── Routers ───────────────────────────────────────────────────────────
 
 app.include_router(admin_portal_router, prefix="/api/v1")
+app.include_router(agent_router, prefix="/api/v1")
 app.include_router(analytics_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(bookings_router, prefix="/api/v1")

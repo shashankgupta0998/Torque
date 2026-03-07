@@ -417,3 +417,131 @@ export async function resolveReconciliationAlert(
   );
   return data;
 }
+
+// ---------------------------------------------------------------------------
+// Scrape Queue (MOD-023A)
+// ---------------------------------------------------------------------------
+
+export interface ScrapeQueueItem {
+  id: number;
+  vehicle_document_id: number | null;
+  source_id: number;
+  fingerprint_id: number;
+  diff_data: Record<string, unknown>;
+  full_data: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected";
+  admin_notes: string | null;
+  reviewed_by: number | null;
+  reviewed_at: string | null;
+  created_at: string;
+  make: string | null;
+  model: string | null;
+  year: number | null;
+  source_type: string | null;
+  source_url: string | null;
+}
+
+export interface VehicleDocument {
+  id: number;
+  make: string;
+  model: string;
+  year: number | null;
+  fuel_type: string | null;
+  doc_type: "type_a" | "type_b";
+  content: Record<string, unknown>;
+  status: "active" | "archived";
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Get scrape approval queue items.
+ * GET /admin/scrape-queue
+ */
+export async function getScrapeQueue(
+  params?: AdminListParams & { status?: string },
+): Promise<PaginatedResponse<ScrapeQueueItem>> {
+  const { data } = await api.get<BackendPaginated<ScrapeQueueItem>>(
+    "/admin/scrape-queue",
+    { params },
+  );
+  return mapPaginated(data);
+}
+
+/**
+ * Get a single scrape queue item.
+ * GET /admin/scrape-queue/{id}
+ */
+export async function getScrapeQueueItem(
+  id: number,
+): Promise<ScrapeQueueItem> {
+  const { data } = await api.get<ScrapeQueueItem>(`/admin/scrape-queue/${id}`);
+  return data;
+}
+
+/**
+ * Approve or reject a scrape queue item.
+ * PATCH /admin/scrape-queue/{id}
+ */
+export async function actionScrapeQueueItem(
+  id: number,
+  action: "approve" | "reject",
+  opts?: { admin_notes?: string; edited_data?: Record<string, unknown> },
+): Promise<{ success: boolean; action: string; vehicle_document_id?: number }> {
+  const { data } = await api.patch(`/admin/scrape-queue/${id}`, {
+    action,
+    admin_notes: opts?.admin_notes,
+    edited_data: opts?.edited_data,
+  });
+  return data;
+}
+
+/**
+ * Get vehicle documents (admin).
+ * GET /admin/vehicle-documents
+ */
+export async function getVehicleDocuments(
+  params?: AdminListParams & { status?: string; make?: string },
+): Promise<PaginatedResponse<VehicleDocument>> {
+  const { data } = await api.get<BackendPaginated<VehicleDocument>>(
+    "/admin/vehicle-documents",
+    { params },
+  );
+  return mapPaginated(data);
+}
+
+/**
+ * Create a vehicle document manually.
+ * POST /admin/vehicle-documents
+ */
+export async function createVehicleDocument(
+  payload: {
+    make: string;
+    model: string;
+    year?: number | null;
+    fuel_type?: string | null;
+    content: Record<string, unknown>;
+  },
+): Promise<VehicleDocument> {
+  const { data } = await api.post<VehicleDocument>(
+    "/admin/vehicle-documents",
+    payload,
+  );
+  return data;
+}
+
+/**
+ * Update a vehicle document.
+ * PATCH /admin/vehicle-documents/{id}
+ */
+export async function updateVehicleDocument(
+  id: number,
+  payload: { content?: Record<string, unknown>; status?: string },
+): Promise<VehicleDocument> {
+  const { data } = await api.patch<VehicleDocument>(
+    `/admin/vehicle-documents/${id}`,
+    payload,
+  );
+  return data;
+}

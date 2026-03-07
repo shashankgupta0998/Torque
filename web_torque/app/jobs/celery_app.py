@@ -82,4 +82,9 @@ celery_app.conf.beat_schedule = {
         "task": "app.jobs.rag_jobs.index_reviews_for_rag",
         "schedule": crontab(minute=30, hour=20),  # 02:00 IST (nightly)
     },
+    # ── Scraping Pipeline (MOD-023A) ─────────────────────────
+    "scrape-vehicle-documents": {
+        "task": "app.jobs.scrape_jobs.scrape_vehicle_documents",
+        "schedule": crontab(minute=30, hour=18, day_of_week=0),  # Monday 00:00 IST (Sunday 18:30 UTC)
+    },
 }
