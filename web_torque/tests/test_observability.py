@@ -20,3 +20,13 @@ def test_init_sentry_initializes_with_dsn(monkeypatch):
     assert len(calls) == 1
     assert calls[0]["dsn"] == _FAKE_DSN
     assert calls[0]["send_default_pii"] is False
+
+
+async def test_request_trace_id_is_tagged_on_sentry_scope(client, monkeypatch):
+    tags: dict[str, str] = {}
+    monkeypatch.setattr(sentry_sdk, "set_tag", lambda key, value: tags.__setitem__(key, value))
+
+    resp = await client.get("/health")
+
+    assert resp.status_code == 200
+    assert tags.get("trace_id") == resp.headers["X-Trace-Id"]
