@@ -17,6 +17,7 @@ from sqlalchemy import (
     Integer,
     String,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -46,7 +47,7 @@ class ChatSession(Base):
         nullable=True,
     )
     messages: Mapped[list[dict[str, Any]]] = mapped_column(
-        JSONB, server_default="'[]'::jsonb", nullable=False
+        JSONB, server_default=text("'[]'::jsonb"), nullable=False
     )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="active"

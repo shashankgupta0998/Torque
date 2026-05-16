@@ -1,10 +1,12 @@
 # Torqe – Product Requirements Document (PRD)
 
-> **Version:** 2.0 (Implementation-Ready)
+> **Version:** 2.1 (Implementation-Ready)
 > **Platform:** Web App
 > **Status:** Engineering Ready
-> **Last Updated:** 2026-03-05
-> **Changelog:** v1.0 → v2.0 — Added 30 implementation sections: state machine, payment ledger, slot logic, RBAC matrix, API contracts, DB constraints, concurrency handling, background jobs, testing strategy, observability, security, and more. All existing product decisions preserved.
+> **Last Updated:** 2026-05-17
+> **Changelog:**
+> - v1.0 → v2.0 — Added 30 implementation sections: state machine, payment ledger, slot logic, RBAC matrix, API contracts, DB constraints, concurrency handling, background jobs, testing strategy, observability, security, and more. All existing product decisions preserved.
+> - v2.0 → v2.1 — Added Sections 43–52 covering the AI layer: backfilled the already-built v1.1 AI features (AI Search, vehicle chatbot, scraping pipeline) and added the planned v1.2 AI vision (Proactive Maintenance Companion, vehicle usage tracking, conversational WhatsApp buddy agent, tiered-trust knowledge sourcing, independent expert curation). All v1.0/v2.0 product decisions preserved unchanged.
 
 ---
 
@@ -1921,4 +1923,183 @@ Feature flags allow instant rollback without a code deploy.
 
 ---
 
-*This PRD is implementation-ready for v1.0. All new sections added in v2.0 are marked [v2.0]. Existing product decisions from v1.0 are preserved unchanged.*
+## 43. AI Features — Overview [v1.1 + v1.2]
+
+Torqe's AI layer is what separates it from booking-only competitors (GoMechanic, Pitstop, myTVS, ReadyAssist). Indian marketplaces compete on garage supply and price; none offer a personalized vehicle-maintenance intelligence layer. The AI layer is delivered in two waves:
+
+| Wave | Status | Contents |
+|---|---|---|
+| v1.1 | Built (MOD-022, MOD-023A/B) | AI Search; reactive vehicle chatbot; document scraping pipeline + admin approval |
+| v1.2 | Planned (this update) | Proactive Maintenance Companion; vehicle usage tracking; conversational WhatsApp buddy agent; tiered-trust knowledge sourcing; independent expert curation |
+
+### 43.1 The Core Mission — Customer Advocacy
+
+Torqe's AI exists to **save customers money and protect them from unnecessary servicing.** Service centers and garages have a structural incentive to over-service. Torqe's maintenance intelligence tells customers what work they genuinely need — and, crucially, what they **do not** need. This anti-upsell stance is the product's primary trust differentiator.
+
+### 43.2 Why Torqe's AI Beats a Web Search
+
+A web search for vehicle advice returns content shaped by car manufacturers' marketing teams. Torqe answers from: (a) verified sources, (b) real hands-on reviews from owners and experts, and (c) Torqe's own booking history and service data — none of which a competitor or a search engine can reproduce.
+
+---
+
+## 44. AI Search [v1.1 — Built]
+
+Natural-language provider discovery. The customer describes their need in plain language ("affordable brake repair near me"); the system parses intent, retrieves and ranks providers, and returns results. Replaces the earlier filter-based discovery UI entirely.
+
+| Aspect | Detail |
+|---|---|
+| Input | Free-text natural-language query |
+| Output | Ranked provider list with reasoning |
+| Rate limit | 10 requests / minute / customer |
+| Degradation | Falls back to keyword matching if the model is unavailable — search is mandatory and cannot hard-fail |
+
+---
+
+## 45. Vehicle Knowledge Chatbot [v1.1 built → v1.2 expanded]
+
+A conversational assistant answering questions about the customer's registered vehicle(s) and about other vehicles (e.g. pre-purchase research). Answers come from a curated knowledge base, never a live web search at query time.
+
+### 45.1 Tiered Source Trust [v1.2]
+
+Every knowledge item carries a `source`, a `trust_tier`, and a `claim_type`. Trust is not binary — a source may be authoritative for one kind of claim and unreliable for another.
+
+| Tier | Source | Trusted for |
+|---|---|---|
+| Gold | Torqe's own verified customer reviews + service history | Real-world reliability and real costs — real by construction |
+| High | Independent expert curation; hands-on owner communities (e.g. Team-BHP) | Ownership experience, reliability |
+| Baseline | Manufacturer service schedules / specs | Specs and official service intervals — NOT subjective claims |
+| Low / flagged | Editorial / marketing-adjacent content | Treated cautiously; marketing claims labelled, never repeated as fact |
+
+### 45.2 Mandatory Citation [v1.2]
+
+Every chatbot answer must attribute its claims to their sources ("Based on 4 Torqe owners and Team-BHP reports..."). Citation is the mechanism that makes Torqe's answer visibly more trustworthy than a search result. Where marketing claims are surfaced, they must be explicitly labelled as marketing.
+
+---
+
+## 46. Proactive Maintenance Companion [v1.2]
+
+A proactive system that tells each customer what their specific vehicle needs — and what it does not — acting as a relationship manager between Torqe and the customer.
+
+### 46.1 The Maintenance Decision
+
+A maintenance recommendation is a function of vehicle type, elapsed time, kilometers driven, terrain, and driving style — not time alone. Example: a manufacturer schedule may specify service every 6 months, but Torqe's aggregated data and expert review may show that, absent rough-terrain use or high mileage, 8 months is appropriate — and Torqe tells the customer they can safely wait, with the reason.
+
+### 46.2 Maintenance Knowledge Base
+
+Maintenance decisions run on a **deterministic rules engine**, never on live model reasoning — maintenance advice is safety-relevant and must be defensible and verifiable. The rules are built from three sources:
+
+| Source | Role |
+|---|---|
+| Manufacturer service schedules | Authoritative baseline interval + scope |
+| Torqe aggregated booking history | Real-world correction — actual intervals and costs across similar vehicles |
+| Independent expert curation | On-ground adjustment for conditions the baseline cannot capture |
+
+The model only *explains* the rules engine's output; it never makes the maintenance decision.
+
+### 46.3 Delivery
+
+Proactive insights are precomputed on a schedule (background jobs), per vehicle, and surfaced to the customer — never computed live per request.
+
+---
+
+## 47. Vehicle Usage Tracking [v1.2]
+
+The Maintenance Companion requires data on how each vehicle is actually used.
+
+| Source | Detail | Status |
+|---|---|---|
+| Odometer at service | Garage records the odometer reading at each booking — ground-truth distance | v1.2 pilot |
+| Self-reported driving profile | Customer states terrain + monthly distance (minimal) at vehicle registration; a richer profile is gathered via the monthly buddy check-in | v1.2 pilot |
+| OBD telematics | Hardware dongle streaming real usage automatically | Post-pilot — flagged as a future moat |
+
+Self-reported data is continuously calibrated against real odometer readings captured at each service visit.
+
+---
+
+## 48. Conversational "Buddy" Check-in Agent [v1.2]
+
+A monthly conversational check-in that gathers the richer driving profile through a friendly conversation rather than a form — customers do not engage with forms.
+
+| Aspect | Detail |
+|---|---|
+| Persona | Warm, casual "car buddy" tone |
+| Structure | Bounded and goal-driven — a fixed checklist of fields to gather and a limited turn budget; concludes warmly when complete |
+| Channel | WhatsApp (see Section 49) |
+| Purpose | Capture terrain, distance, trip pattern, use type; surface any vehicle problems the customer mentions in conversation |
+
+---
+
+## 49. WhatsApp Channel [v1.2]
+
+WhatsApp is added as a customer communication channel for the pilot, primarily for the buddy check-in.
+
+| Aspect | Detail |
+|---|---|
+| Integration | Meta WhatsApp Cloud API (direct, no BSP) |
+| 24-hour window | Business-initiated messages outside a 24-hour window must use pre-approved templates; free-form conversation is allowed only within 24 hours of the customer's last message |
+| Monthly check-in | The opener is a pre-approved template; the buddy conversation runs free-form once the customer replies |
+| Onboarding | Requires Meta business verification and template approval — calendar lead time; begin early |
+
+Email remains the channel for transactional notifications. SMS is post-pilot (requires DLT registration).
+
+---
+
+## 50. Expert Curation [v1.2]
+
+### 50.1 Who the Experts Are
+
+Maintenance rules are owned by **independent automotive experts with no financial stake in servicing volume.** Garages on the platform may submit on-ground observations, but they do not set maintenance rules — the anti-upsell mission requires that the people deciding what service is necessary have no incentive toward "more."
+
+### 50.2 Expert Role
+
+A new "Expert" role is added, operating through a dedicated section within the existing Admin portal (no separate portal). Experts:
+- Curate and adjust the maintenance rules knowledge base
+- Approve or correct scraped knowledge content (see 50.3)
+
+### 50.3 Knowledge Ingestion Gate
+
+Scraped external content is filtered before becoming a usable source: a model pre-classifies each item (flagging marketing/sponsored copy, classifying claim type, proposing a trust tier), and an expert/admin confirms or corrects via the existing scrape approval queue. Torqe's own customer reviews bypass this gate — they are real by construction.
+
+---
+
+## 51. AI System Architecture (Product Overview) [v1.2]
+
+Binding technical contracts live in SPECS.md; this section is the product-level overview.
+
+### 51.1 Multi-Agent Topology
+
+Torqe's AI is a **routed system of specialist agents** — not a swarm of collaborating agents. A lightweight orchestrator (the relationship-manager layer) routes each interaction to exactly one specialist: AI Search, the maintenance chatbot, or the buddy agent. Agents do not converse with one another.
+
+### 51.2 Unified Customer Context
+
+Every customer has a single unified context store holding **structured facts** (not raw transcripts) — vehicles, service history, usage profile, preferences, recent interaction summaries. All agents, on every channel, read and write the same context, so the system behaves as one consistent relationship manager. Context assembly is deterministic; a scheduled summarizer distills conversations into structured facts off the request path.
+
+### 51.3 Cost Model
+
+The AI layer is designed for low per-interaction cost:
+- **Tiered model routing** — inexpensive models for conversational/classification work; a capable model only for genuinely complex reasoning
+- **Precomputed proactive insights** — computed in scheduled batches, not live
+- **Caching** — common answers and shared context are cached
+- The maintenance **rules engine is deterministic** and uses no model calls
+
+---
+
+## 52. AI Features — Scope [v1.2]
+
+| Feature | Scope |
+|---|---|
+| AI Search | Built (v1.1) — hardened for pilot |
+| Vehicle knowledge chatbot + tiered-trust sourcing + citation | Pilot |
+| Proactive Maintenance Companion + rules engine | Pilot |
+| Maintenance knowledge base (manufacturer + Torqe data + expert) | Pilot |
+| Vehicle usage tracking (odometer + self-report) | Pilot |
+| Conversational buddy check-in agent | Pilot |
+| WhatsApp channel (Meta Cloud API) | Pilot |
+| Independent expert role + curation | Pilot |
+| Email notifications | Pilot |
+| OBD telematics usage capture | Post-pilot |
+| SMS notifications | Post-pilot (DLT) |
+
+---
+
+*This PRD is implementation-ready. Sections added in v2.0 are marked [v2.0]; AI-layer sections added in v2.1 are marked [v1.1] / [v1.2]. All v1.0 and v2.0 product decisions are preserved unchanged.*

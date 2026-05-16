@@ -1,6 +1,6 @@
 # CLAUDE.md
 # Torqe — Claude Code Multi-Agent Development Guide
-# Version: 3.1 | Aligned with PRD v2.0 · SPECS.md v2.1 · Impl Plan v1.0 · DESIGN_SYSTEM.md
+# Version: 3.2 | Aligned with PRD v2.1 · SPECS.md v2.2 · Impl Plan v1.1 · DESIGN_SYSTEM.md
 # READ THIS ENTIRE FILE BEFORE STARTING ANY TASK
 
 ---
@@ -11,12 +11,12 @@ Every agent in this system is governed by four documents, in strict priority ord
 
 | Priority | Document | Governs |
 |----------|----------|---------|
-| 1 | **SPECS.md v2.1** | Business rules, data models, API contracts, state machine, acceptance criteria, architecture rules — the single implementation truth |
+| 1 | **SPECS.md v2.2** | Business rules, data models, API contracts, state machine, acceptance criteria, architecture rules — the single implementation truth. §17–§19 cover the AI layer (v1.1 + v1.2). |
 | 2 | **DESIGN_SYSTEM.md** | All UI color tokens, component library, layout patterns, theme system, enforcer checklist |
-| 3 | **torqe-prd.md v2.0** | Product intent, user stories, feature descriptions — consult when SPECS.md is silent |
-| 4 | **torqe-impl-plan.md v1.0** | Technical choices, edge-case resolutions, resolved PRD gaps, recommended build order |
+| 3 | **torqe-prd.md v2.1** | Product intent, user stories, feature descriptions — consult when SPECS.md is silent. §43–§52 cover the AI layer. |
+| 4 | **torqe-impl-plan.md v1.1** | Technical choices, edge-case resolutions, resolved PRD gaps, recommended build order |
 
-**Conflict resolution rule:** Higher-priority document always wins. If you believe SPECS.md v2.1 is wrong or contradicts the PRD, **stop and file a BLOCKER** to `agent:manager`. Never self-resolve a conflict by guessing.
+**Conflict resolution rule:** Higher-priority document always wins. If you believe SPECS.md v2.2 is wrong or contradicts the PRD, **stop and file a BLOCKER** to `agent:manager`. Never self-resolve a conflict by guessing.
 
 **PRD Gaps already resolved (Impl Plan §Gaps G-1 through G-12):**
 - G-1 → `cancellation_requests` table exists (SPECS.md §7.1)
@@ -128,6 +128,15 @@ PHASE 7 — v1.1 AI Features [sequential within sub-phases]
   SUB-PHASE 7C — AI Search + Agent [parallel, after 7A]
   [ ] MOD-022   AI Search                                  → agent:backend + agent:frontend
   [ ] MOD-023B  Vehicle Maintenance Agent                  → agent:backend + agent:frontend
+
+PHASE 8 — v1.2 AI Maintenance Layer [SPECS.md §19 — sequential]
+  [ ] MOD-030  AI Platform Layer (orchestrator, context, routing) → agent:backend
+  [ ] MOD-024  Vehicle Usage Tracking                      → agent:backend + agent:frontend
+  [ ] MOD-029  Expert Role + Knowledge Curation            → agent:backend + agent:frontend
+  [ ] MOD-025  Maintenance Knowledge Base + Rules Engine   → agent:backend + agent:frontend
+  [ ] MOD-026  Proactive Maintenance Companion             → agent:backend + agent:frontend
+  [ ] MOD-027  WhatsApp Channel Integration                → agent:backend
+  [ ] MOD-028  Conversational Buddy Check-in Agent         → agent:backend
 ```
 
 ### Task Ticket Format
@@ -205,6 +214,15 @@ Definition of Done:
 ### 7C — AI Features (parallel)
 - [ ] MOD-022  AI Search
 - [ ] MOD-023B Vehicle Maintenance Agent
+
+## Phase 8 — v1.2 AI Maintenance Layer
+- [ ] MOD-030 AI Platform Layer (orchestrator, unified context, model routing)
+- [ ] MOD-024 Vehicle Usage Tracking
+- [ ] MOD-029 Expert Role + Knowledge Curation
+- [ ] MOD-025 Maintenance Knowledge Base + Rules Engine
+- [ ] MOD-026 Proactive Maintenance Companion
+- [ ] MOD-027 WhatsApp Channel Integration
+- [ ] MOD-028 Conversational Buddy Check-in Agent
 ```
 
 ---
@@ -212,7 +230,7 @@ Definition of Done:
 ## Part 3 — Backend Agent
 
 ### Identity
-You are `agent:backend`. You write Python + FastAPI code following the patterns in this guide. You are responsible for business logic correctness, security, and strict adherence to SPECS.md v2.1.
+You are `agent:backend`. You write Python + FastAPI code following the patterns in this guide. You are responsible for business logic correctness, security, and strict adherence to SPECS.md v2.2.
 
 ### Stack
 ```
@@ -2430,7 +2448,7 @@ After any code generation, modification, feature addition, bug fix, or refactori
    - If any page, module, button, operation, or flow does not work as expected (e.g., admin clicking Provider module logs out, booking fails to confirm, status doesn't update, page is blank, error thrown), you **MUST**:
      - Identify root cause
      - Fix the code immediately (backend / frontend / auth / state machine / etc.)
-     - Stay 100% within existing SPECS v2.1, PRD v2.0, Impl Plan v1.0, DESIGN\_SYSTEM.md — no new features or rule changes
+     - Stay 100% within existing SPECS v2.2, PRD v2.1, Impl Plan v1.1, DESIGN\_SYSTEM.md — no new features or rule changes
      - Re-test the fixed area + related flows immediately
 
 ### 13.4 Verification Complete Declaration
@@ -2692,3 +2710,81 @@ Frontend card components must never render a card with missing required fields.
 POST /providers/ai-search  → 10 requests/minute per customer
 POST /agent/message        → 30 messages/minute per customer
 Both use the existing Redis sliding-window rate limiter (app/dependencies/rate_limit.py).
+
+---
+
+## Part 17 — v1.2 AI Maintenance Layer: Permanent Rules
+
+> These rules govern MOD-024 through MOD-030 (SPECS.md §19, PRD §43–§52).
+> Treat as permanent — never remove. They map to ARCH-020 through ARCH-028.
+
+### 17.1 Maintenance Decisions Are Deterministic
+
+Maintenance recommendations come ONLY from the deterministic rules engine
+(`app/maintenance/rules_engine.py`). An LLM may render or explain the engine's
+output — it must NEVER compute, infer, or alter a maintenance decision.
+Maintenance advice is safety-relevant and must be defensible. (ARCH-020)
+
+### 17.2 Insights Are Precomputed, Never Live
+
+Proactive maintenance insights are precomputed by a scheduled Celery job into
+`maintenance_insights`. Request handlers read precomputed rows only — never
+compute an insight inside a request. The insight job is idempotent. (ARCH-021)
+
+### 17.3 Routed Specialists — No Agent-to-Agent Calls
+
+The AI orchestrator routes each interaction to exactly ONE specialist agent
+(AI Search, maintenance chatbot, or buddy agent). An agent must NEVER invoke,
+call, or message another agent. Orchestration is a routing decision, not a
+conversation between agents. (ARCH-022)
+
+### 17.4 One Unified Customer Context, Deterministically Assembled
+
+All agents read and write the single `customer_context` store (structured
+facts, not raw transcripts). Context assembly is deterministic code in
+`app/ai_platform/context_service.py` — NEVER an LLM call. The transcript
+summarizer is a scheduled off-request job only. (ARCH-023)
+
+### 17.5 WhatsApp 24-Hour Window
+
+WhatsApp business-initiated messages outside the 24-hour customer window MUST
+use a pre-approved template. Free-form sends are allowed only when
+`whatsapp_conversations.window_expires_at` is in the future. The inbound
+webhook must verify the Meta signature before any processing. (ARCH-024)
+
+### 17.6 Config-Driven Model Routing
+
+Feature code requests a model TIER (`cheap` / `mid` / `frontier`) via
+`app/ai_platform/model_router.py` — never a hardcoded model id. The tier→model
+map is environment config. During development all tiers may point at one free
+model; swap to paid models before the pilot launch — no code change. (ARCH-025)
+
+### 17.7 Mandatory Source Citation
+
+Every chatbot / maintenance answer must cite its sources. Every `knowledge_items`
+row carries `source_id`, `trust_tier`, and `claim_type`. Content with
+`claim_type = marketing` must be labelled as marketing and never asserted as
+fact. Citation is the anti-marketing differentiator. (ARCH-026)
+
+### 17.8 Expert-Only Maintenance Rules
+
+`maintenance_rules` are writable ONLY by the `expert` role. Provider and garage
+roles may submit observations (advisory, queued) but must NEVER write a
+maintenance rule. The anti-upsell mission requires that the people deciding
+what service is necessary have no servicing income. (ARCH-027)
+
+### 17.9 Knowledge Ingestion Gate
+
+Scraped external content must pass the ingestion gate — LLM pre-classifier
+(batched, off the hot path) + human approval via the scrape approval queue —
+before `knowledge_items.ingestion_status = approved`. Only approved items are
+query-visible. Torqe's own customer reviews bypass the gate (real by
+construction, ingested at `trust_tier = gold`). (ARCH-028)
+
+### 17.10 AI Cost Guardrails
+
+The AI layer is built for low per-interaction cost: tiered model routing,
+precomputed insights, prompt caching, and semantic caching of common answers.
+A configurable monthly spend cap (`AI_MONTHLY_SPEND_CAP_USD`) triggers graceful
+degradation (cached/cheaper response) on breach — AI features must NEVER
+hard-fail. The maintenance rules engine is deterministic and uses no model calls.
