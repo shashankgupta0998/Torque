@@ -93,3 +93,22 @@ async def test_login_locks_account_after_five_failures(client, db, fake_redis):
         )
     assert exc_info.value.status_code == 423
     assert exc_info.value.code == "ACCOUNT_LOCKED"
+
+
+_REFRESH = "/api/v1/auth/refresh"
+
+
+async def test_refresh_rotates_token_and_old_token_is_rejected(client):
+    # Register — sets the HttpOnly refresh_token cookie on the client
+    await client.post(_REGISTER, json=_new_user("refresh@test.com"))
+    old_token = client.cookies.get("refresh_token")
+    assert old_token is not None
+
+    # First refresh — succeeds, rotates the cookie
+    first = await client.post(_REFRESH)
+    assert first.status_code == 200
+    assert first.json()["access_token"]
+
+    # Reusing the OLD token must be rejected (AC-AUTH-004)
+    reused = await client.post(_REFRESH, cookies={"refresh_token": old_token})
+    assert reused.status_code == 401
