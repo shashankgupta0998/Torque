@@ -112,3 +112,13 @@ async def test_refresh_rotates_token_and_old_token_is_rejected(client):
     # Reusing the OLD token must be rejected (AC-AUTH-004)
     reused = await client.post(_REFRESH, cookies={"refresh_token": old_token})
     assert reused.status_code == 401
+
+
+async def test_password_hash_never_appears_in_auth_responses(client):
+    register = await client.post(_REGISTER, json=_new_user("nohash@test.com"))
+    assert "password_hash" not in register.text
+
+    login = await client.post(
+        _LOGIN, json={"email": "nohash@test.com", "password": "Secure1!pass"}
+    )
+    assert "password_hash" not in login.text
