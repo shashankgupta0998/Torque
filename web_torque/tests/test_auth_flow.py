@@ -1,5 +1,7 @@
 """Characterization tests for the authentication flow (SPECS §4.3)."""
 
+import pytest
+
 _REGISTER = "/api/v1/auth/register"
 
 
@@ -36,3 +38,58 @@ async def test_register_rejects_weak_password(client):
     payload["password"] = "alllowercase"  # no digit, no special char
     resp = await client.post(_REGISTER, json=payload)
     assert resp.status_code == 422
+
+
+_LOGIN = "/api/v1/auth/login"
+
+
+async def test_login_succeeds_with_correct_password(client):
+    await client.post(_REGISTER, json=_new_user("loginok@test.com"))
+    resp = await client.post(
+        _LOGIN, json={"email": "loginok@test.com", "password": "Secure1!pass"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["access_token"]
+    assert resp.json()["user"]["email"] == "loginok@test.com"
+
+
+async def test_login_rejects_wrong_password(client):
+    await client.post(_REGISTER, json=_new_user("loginbad@test.com"))
+    resp = await client.post(
+        _LOGIN, json={"email": "loginbad@test.com", "password": "Wrong1!pass"}
+    )
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "INVALID_CREDENTIALS"
+
+
+async def test_login_locks_account_after_five_failures(client, db, fake_redis):
+    # NOTE: POST /auth/login carries an IP-based rate limit of 5 req/min
+    # (§6.13). Driving 6 wrong-password HTTP calls would trip that limiter
+    # (429) before the BR-AUTH-004 lockout (423) could be observed. This
+    # test characterizes the *account lockout* in auth_service.login_user
+    # directly, which is the behaviour under test.
+    from app.core.errors import AppException
+    from app.schemas.auth import LoginDTO
+    from app.services import auth_service
+
+    await client.post(_REGISTER, json=_new_user("lockme@test.com"))
+
+    for _ in range(5):
+        try:
+            await auth_service.login_user(
+                LoginDTO(email="lockme@test.com", password="Wrong1!pass"),
+                db,
+                fake_redis,
+            )
+        except AppException:
+            pass  # each wrong attempt raises 401 / 423
+
+    # 6th attempt — even with the CORRECT password — is locked out
+    with pytest.raises(AppException) as exc_info:
+        await auth_service.login_user(
+            LoginDTO(email="lockme@test.com", password="Secure1!pass"),
+            db,
+            fake_redis,
+        )
+    assert exc_info.value.status_code == 423
+    assert exc_info.value.code == "ACCOUNT_LOCKED"
