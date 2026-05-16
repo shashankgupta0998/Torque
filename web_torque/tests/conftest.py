@@ -1,6 +1,8 @@
 """Shared pytest fixtures for the Torque backend test suite."""
 import os
+from unittest.mock import AsyncMock
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -54,3 +56,28 @@ async def client(db):
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def mock_surepass(monkeypatch):
+    """Patch Surepass integration calls with controllable async fakes."""
+    rc_full = AsyncMock(return_value={
+        "owner_name": "TEST OWNER",
+        "make": "Maruti", "model": "Swift", "year_of_manufacture": 2021,
+        "fuel_type": "petrol", "vehicle_class": "LMV",
+        "rc_expiry_date": "2035-01-01",
+    })
+    aadhaar = AsyncMock(return_value={"consent_url": "https://mock", "session_id": "sess-test"})
+    monkeypatch.setattr("app.integrations.surepass.get_rc_full", rc_full)
+    monkeypatch.setattr("app.integrations.surepass.initiate_aadhaar_kyc", aadhaar)
+    return {"get_rc_full": rc_full, "initiate_aadhaar_kyc": aadhaar}
+
+
+@pytest.fixture
+def mock_razorpay(monkeypatch):
+    """Patch Razorpay integration calls with controllable fakes."""
+    create_order = AsyncMock(return_value={"id": "order_testmock", "amount": 5000})
+    monkeypatch.setattr(
+        "app.integrations.razorpay_client.create_order", create_order, raising=False
+    )
+    return {"create_order": create_order}
