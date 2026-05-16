@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     # ── Redis ──────────────────────────────────────────────────────────────
     REDIS_URL: str = "redis://localhost:6379/0"
 
+    # ── CORS ───────────────────────────────────────────────────────────────
+    CORS_ALLOWED_ORIGINS: str = "http://localhost:5173"  # comma-separated origin list
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.CORS_ALLOWED_ORIGINS.split(",") if o.strip()]
+
     # ── Razorpay (MOD-004) ────────────────────────────────────────────────
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""

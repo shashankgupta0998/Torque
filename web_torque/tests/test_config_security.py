@@ -32,3 +32,27 @@ def test_real_jwt_secret_is_accepted():
         JWT_SECRET_KEY="a-properly-long-real-secret-key-123456",
     )
     assert s.JWT_SECRET_KEY == "a-properly-long-real-secret-key-123456"
+
+
+async def test_cors_does_not_allow_unknown_origin(client):
+    resp = await client.options(
+        "/health",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    allow_origin = resp.headers.get("access-control-allow-origin")
+    assert allow_origin != "*"
+    assert allow_origin != "https://evil.example.com"
+
+
+async def test_cors_allows_a_configured_origin(client):
+    resp = await client.options(
+        "/health",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
