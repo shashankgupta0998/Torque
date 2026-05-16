@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 
-_VALID_ENCRYPTION_KEY = "dGVzdC1mZXJuZXQta2V5LXRlc3QtZmVybmV0LWtleS0xMjM0NTY="
+_VALID_ENCRYPTION_KEY = "l_jryf6mFaFW8ehRU5pzlR7O1m1w6opK6w9IT7ZQVbM="
 
 
 def test_placeholder_jwt_secret_is_rejected():

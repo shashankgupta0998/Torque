@@ -23,7 +23,7 @@ jobs:
           --health-retries 5
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://torqe:torqe@localhost:5432/torqe_test
-      ENCRYPTION_KEY: dGVzdC1mZXJuZXQta2V5LXRlc3QtZmVybmV0LWtleS0xMjM0NTY=
+      ENCRYPTION_KEY: l_jryf6mFaFW8ehRU5pzlR7O1m1w6opK6w9IT7ZQVbM=
       JWT_SECRET_KEY: ci-test-secret-key-not-used-in-production-32
     defaults:
       run:
