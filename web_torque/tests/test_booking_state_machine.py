@@ -35,11 +35,4 @@ async def test_transition_writes_a_history_row(db, booking_factory):
     assert len(rows) == 1
     assert rows[0].to_status == "confirmed"
     assert rows[0].actor_role == "provider_owner"
-    # KNOWN BUG (ARCH-013 / BR-BOOK-013): the history row records from_status
-    # as "confirmed" instead of the original "pending". transition() runs
-    # UPDATE ... RETURNING Booking, which refreshes the identity-mapped ORM
-    # instance in place — so by the time BookingStatusHistory is built,
-    # booking.status has already been clobbered to the new status. The sync
-    # variant transition_sync() is unaffected (no RETURNING clause).
-    # This test characterizes the CURRENT (buggy) behavior; see report.
-    assert rows[0].from_status == "confirmed"
+    assert rows[0].from_status == "pending"
