@@ -38,9 +38,14 @@ async def test_engine():
 
 @pytest_asyncio.fixture
 async def db(test_engine):
-    """A clean AsyncSession per test. Truncates all tables before yielding."""
+    """A clean AsyncSession per test. Truncates all tables before yielding.
+
+    Iterates ``tables.values()`` (unsorted) rather than ``sorted_tables``:
+    the schema has a circular FK (users <-> service_providers) that cannot be
+    topologically sorted, and ``TRUNCATE ... CASCADE`` makes order irrelevant.
+    """
     async with test_engine.begin() as conn:
-        for table in reversed(Base.metadata.sorted_tables):
+        for table in Base.metadata.tables.values():
             await conn.execute(
                 text(f'TRUNCATE TABLE "{table.name}" RESTART IDENTITY CASCADE')
             )
