@@ -1,6 +1,6 @@
 """Shared pytest fixtures for the Torque backend test suite."""
 import os
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
@@ -87,9 +87,11 @@ def mock_surepass(monkeypatch):
 
 @pytest.fixture
 def mock_razorpay(monkeypatch):
-    """Patch Razorpay integration calls with controllable fakes."""
-    create_order = AsyncMock(return_value={"id": "order_testmock", "amount": 5000})
-    monkeypatch.setattr(
-        "app.integrations.razorpay_client.create_order", create_order, raising=False
-    )
+    """Patch Razorpay integration calls with controllable fakes.
+
+    ``razorpay_client.create_order`` is a synchronous function (called without
+    ``await``), so it is mocked with a plain ``MagicMock``, not ``AsyncMock``.
+    """
+    create_order = MagicMock(return_value={"id": "order_testmock", "amount": 5000})
+    monkeypatch.setattr("app.integrations.razorpay_client.create_order", create_order)
     return {"create_order": create_order}
