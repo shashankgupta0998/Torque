@@ -1,6 +1,8 @@
 """Characterization tests for the booking state machine (SPECS §5.1)."""
+import pytest
 from sqlalchemy import select
 
+from app.core.errors import AppException
 from app.models.booking import BookingStatusHistory
 from app.services import booking_state_machine
 
@@ -36,3 +38,31 @@ async def test_transition_writes_a_history_row(db, booking_factory):
     assert rows[0].to_status == "confirmed"
     assert rows[0].actor_role == "provider_owner"
     assert rows[0].from_status == "pending"
+
+
+async def test_undefined_transition_is_rejected(db, booking_factory):
+    booking = await booking_factory(status="pending", version=1)
+    with pytest.raises(AppException) as exc:
+        await booking_state_machine.transition(
+            booking, "ready", "provider_owner", actor_id=None, db=db
+        )
+    assert exc.value.status_code == 409
+
+
+async def test_transition_by_disallowed_role_is_forbidden(db, booking_factory):
+    booking = await booking_factory(status="pending", version=1)
+    # 'customer' may not confirm a booking — only provider roles can
+    with pytest.raises(AppException) as exc:
+        await booking_state_machine.transition(
+            booking, "confirmed", "customer", actor_id=None, db=db
+        )
+    assert exc.value.status_code == 403
+
+
+async def test_transition_from_terminal_status_is_rejected(db, booking_factory):
+    booking = await booking_factory(status="completed", version=1)
+    with pytest.raises(AppException) as exc:
+        await booking_state_machine.transition(
+            booking, "in_progress", "provider_owner", actor_id=None, db=db
+        )
+    assert exc.value.status_code == 409
