@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.core.errors import AppException, app_exception_handler
+from app.core.observability import init_sentry
 from app.middleware.trace_id import TraceIdMiddleware
 from app.routers.admin_portal import router as admin_portal_router
 from app.routers.analytics import router as analytics_router
@@ -28,6 +29,9 @@ from app.routers.reviews import router as reviews_router
 from app.routers.services import router as services_router
 from app.routers.agent import router as agent_router
 from app.routers.webhooks import router as webhooks_router
+
+# ── Observability — initialize Sentry before the app is created ───────
+init_sentry()
 
 app = FastAPI(
     title="Torqe API",

@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     # ── Redis ──────────────────────────────────────────────────────────────
     REDIS_URL: str = "redis://localhost:6379/0"
 
+    # ── Observability ─────────────────────────────────────────────────────
+    SENTRY_DSN: str = ""  # empty = Sentry disabled (local dev / tests / CI)
+
     # ── CORS ───────────────────────────────────────────────────────────────
     CORS_ALLOWED_ORIGINS: str = "http://localhost:5173"  # comma-separated origin list
 

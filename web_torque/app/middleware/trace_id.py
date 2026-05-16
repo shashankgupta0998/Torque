@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 
+import sentry_sdk
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
@@ -28,6 +29,7 @@ class TraceIdMiddleware(BaseHTTPMiddleware):
         tid = str(uuid.uuid4())
         trace_id_var.set(tid)
         request.state.trace_id = tid
+        sentry_sdk.set_tag("trace_id", tid)
 
         response = await call_next(request)
         response.headers["X-Trace-Id"] = tid
