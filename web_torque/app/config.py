@@ -4,6 +4,7 @@ All values read from environment variables / .env file.
 """
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 # Resolve .env path relative to the project root (parent of app/)
@@ -19,10 +20,19 @@ class Settings(BaseSettings):
     ENCRYPTION_KEY: str  # 32-byte URL-safe base64 key — generate via Fernet.generate_key()
 
     # ── JWT ────────────────────────────────────────────────────────────────
-    JWT_SECRET_KEY: str = "change-me-in-production"
+    JWT_SECRET_KEY: str  # required — no default; validated below
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    @field_validator("JWT_SECRET_KEY")
+    @classmethod
+    def _reject_insecure_jwt_secret(cls, v: str) -> str:
+        if v in ("", "change-me-in-production"):
+            raise ValueError("JWT_SECRET_KEY must be set to a real secret, not the placeholder")
+        if len(v) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters")
+        return v
 
     # ── Redis ──────────────────────────────────────────────────────────────
     REDIS_URL: str = "redis://localhost:6379/0"
