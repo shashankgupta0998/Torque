@@ -88,7 +88,7 @@ class User(Base):
             "(role NOT IN ('customer','driver') AND kyc_status IS NULL)",
             name="ck_users_kyc_status_role",
         ),
-        Index("idx_users_email", func.lower("email"), unique=True),
+        Index("idx_users_email", func.lower(email), unique=True),
         Index("idx_users_role", "role"),
     )
 
