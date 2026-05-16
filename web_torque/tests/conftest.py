@@ -2,6 +2,7 @@
 import os
 from unittest.mock import AsyncMock, MagicMock
 
+import fakeredis.aioredis
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -55,7 +56,7 @@ async def db(test_engine):
 
 
 @pytest_asyncio.fixture
-async def client(db):
+async def client(db, fake_redis):
     """httpx AsyncClient bound to the FastAPI app, sharing the test db session."""
     from app.core.database import get_db
     from app.main import app
@@ -65,7 +66,7 @@ async def client(db):
 
     app.dependency_overrides[get_db] = _override_get_db
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
         yield c
     app.dependency_overrides.clear()
 
@@ -95,3 +96,17 @@ def mock_razorpay(monkeypatch):
     create_order = MagicMock(return_value={"id": "order_testmock", "amount": 5000})
     monkeypatch.setattr("app.integrations.razorpay_client.create_order", create_order)
     return {"create_order": create_order}
+
+
+@pytest.fixture
+def fake_redis(monkeypatch):
+    """In-memory async Redis fake, fresh per test.
+
+    Patches every module-level `redis_client` reference: the source global in
+    `app.core.redis` (which `get_redis()` returns) and the direct import in
+    `app.dependencies.rate_limit`.
+    """
+    fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("app.core.redis.redis_client", fake)
+    monkeypatch.setattr("app.dependencies.rate_limit.redis_client", fake)
+    return fake
