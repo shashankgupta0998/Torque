@@ -1,4 +1,4 @@
-# SPECS.md v2.1 — Updated & Aligned with PRD v2.0 + Impl Plan v1.0
+# SPECS.md v2.2 — Updated & Aligned with PRD v2.1 + Impl Plan v1.1
 # Torqe — Vehicle Service Booking Platform
 # READ THIS BEFORE WRITING ANY CODE
 
@@ -95,6 +95,13 @@ Vehicle owners complete a mandatory one-time Aadhaar KYC and per-vehicle RC veri
 | MOD-022 | AI Search (RAG) | /app/rag/ + /app/routers/providers.py (ai-search) | /src/portals/customer/components/discovery/ | MOD-010, MOD-015, MOD-018 | P4 |
 | MOD-023A | Vehicle Doc Scraping Pipeline | /app/scraping/ + /app/routers/admin.py | /src/modules/admin/scrape-queue/ | MOD-018, MOD-020 | P4 |
 | MOD-023B | Vehicle Maintenance Agent | /app/agent/ + /app/routers/agent.py | /src/modules/agent/ | MOD-007, MOD-011, MOD-023A | P4 |
+| MOD-024 | Vehicle Usage Tracking | /app/services/usage_service.py + /app/routers/customers.py | /src/portals/customer/components/usage/ | MOD-007, MOD-011 | P5 |
+| MOD-025 | Maintenance Knowledge Base + Rules Engine | /app/maintenance/ | /src/portals/admin/pages/maintenance/ | MOD-023A, MOD-024, MOD-029 | P5 |
+| MOD-026 | Proactive Maintenance Companion | /app/maintenance/insight_service.py + /app/jobs/maintenance_jobs.py | /src/portals/customer/components/maintenance/ | MOD-024, MOD-025 | P5 |
+| MOD-027 | WhatsApp Channel Integration | /app/integrations/whatsapp.py + /app/routers/webhooks.py | — | MOD-014 | P5 |
+| MOD-028 | Conversational Buddy Check-in Agent | /app/agent/buddy/ | — | MOD-024, MOD-027, MOD-030 | P5 |
+| MOD-029 | Expert Role + Knowledge Curation | /app/routers/admin.py (expert) | /src/portals/admin/pages/expert/ | MOD-020, MOD-023A | P5 |
+| MOD-030 | AI Platform Layer (orchestrator, context, routing) | /app/ai_platform/ | — | MOD-022, MOD-023B | P5 |
 
 ### Build Order — follows Impl Plan v1.0 priority
 
@@ -121,6 +128,18 @@ Phase 5 [parallel]:
 
 Phase 6 [sequential]:
   MOD-020 (Admin Portal) → MOD-021 (Analytics)
+
+Phase 7 — v1.1 AI Features [BUILT — see §17–§18]:
+  MOD-022 (AI Search), MOD-023A (Scraping Pipeline), MOD-023B (Maintenance Agent)
+
+Phase 8 — v1.2 AI Maintenance Layer [see §19]:
+  MOD-030 (AI Platform Layer)        [foundation — orchestrator, context, model routing]
+    → MOD-024 (Vehicle Usage Tracking)
+    → MOD-029 (Expert Role + Curation)
+    → MOD-025 (Maintenance Knowledge Base + Rules Engine)
+    → MOD-026 (Proactive Maintenance Companion)
+    → MOD-027 (WhatsApp Channel)
+    → MOD-028 (Conversational Buddy Check-in Agent)
 ```
 
 ---
@@ -1577,6 +1596,20 @@ AC-SEC-008: rc_owner_name not present in any Vehicle API response body
 - ARCH-018: GST amounts for Booking Fee snapshotted onto `Bookings.booking_fee_gst_amount` and `Invoices.booking_fee_gst_amount` at creation. Never recomputed from `PlatformConfig` after that point. (§6.16)
 - ARCH-019: Phone numbers decrypted from `EncryptedString` only at the point of SMS dispatch (inside the `send_sms` Celery task). Never stored in plain text in any queue payload or log. (§6.15, §8.2)
 
+### §11.1 v1.2 AI Maintenance Layer Rules
+
+> Added in SPECS v2.2. The Architecture Enforcer Agent checks every v1.2 PR against these.
+
+- ARCH-020: Maintenance recommendations are produced ONLY by the deterministic maintenance rules engine (`app/maintenance/rules_engine.py`). LLMs may render or explain the engine's output — they MUST NEVER compute, infer, or alter a maintenance decision. (PRD §46.2, §19.3)
+- ARCH-021: Proactive maintenance insights are precomputed by a scheduled Celery job into `maintenance_insights`. Request handlers read precomputed rows only — they MUST NEVER compute an insight live inside a request. (PRD §46.3, §19.4)
+- ARCH-022: The AI orchestrator routes each interaction to exactly ONE specialist agent. An agent MUST NEVER invoke, call, or message another agent. Orchestration is a routing decision, never an agent-to-agent conversation. (PRD §51.1, §19.8)
+- ARCH-023: All agents read and write the single `customer_context` store. Context assembly is deterministic code (`app/ai_platform/context_service.py`) — NEVER an LLM call. The LLM summarizer runs only as a scheduled off-request job. (PRD §51.2, §19.8)
+- ARCH-024: WhatsApp business-initiated messages sent outside the 24-hour customer window MUST use a pre-approved template. Free-form messages are permitted only inside an open window. `whatsapp_conversations.window_expires_at` is checked before every outbound free-form send. (PRD §49, §19.5)
+- ARCH-025: LLM model selection goes through the model-routing config layer (`app/ai_platform/model_router.py`). No hardcoded model identifiers in feature code — the tier→model mapping is config-driven and environment-swappable. (PRD §51.3, §19.8)
+- ARCH-026: Every chatbot/maintenance answer MUST cite its sources. Every `knowledge_items` row carries `source_id`, `trust_tier`, and `claim_type`. Content with `claim_type = marketing` MUST be labelled as marketing and never asserted as fact. (PRD §45, §19.3)
+- ARCH-027: `maintenance_rules` rows are writable ONLY by the `expert` role. Provider and garage roles MAY submit observations but MUST NOT write maintenance rules. (PRD §50.1, §19.7)
+- ARCH-028: Scraped external content MUST pass the ingestion gate (LLM pre-classifier + human approval via the scrape approval queue) before `knowledge_items.ingestion_status` becomes `approved`. Only approved items are query-visible. Torqe's own customer reviews bypass the gate — they are real by construction. (PRD §50.3, §19.7)
+
 ---
 
 ## §12. Liability & Insurance Policy
@@ -1628,6 +1661,17 @@ ALTER TABLE service_providers
 ---
 
 ## §13. Changelog
+
+**Version 2.2 — 2026-05-17**
+
+| # | Change | Reason |
+|---|--------|--------|
+| 1 | Added §19 — v1.2 Module Specifications (AI Maintenance Layer): MOD-024 through MOD-030, with data tables, business rules, endpoints, and acceptance criteria | Aligns SPECS with PRD v2.1 §43–§52; the v1.2 AI vision had no binding technical contract |
+| 2 | Added MOD-024–MOD-030 rows to §3 Module Registry; added Phase 7 (v1.1, built) and Phase 8 (v1.2) to the build order | Registry and build order did not reflect the AI layer |
+| 3 | Added §11.1 with ARCH-020 through ARCH-028 — rules engine authority, precomputed insights, single-specialist routing, deterministic context assembly, WhatsApp 24h window, config-driven model routing, mandatory citation, expert-only rule writes, ingestion gate | New architectural invariants for the AI maintenance layer |
+| 4 | Added new data tables (§19.1): `vehicle_usage`, `odometer_readings`, `maintenance_schedules`, `maintenance_rules`, `maintenance_insights`, `knowledge_sources`, `knowledge_items`, `customer_context`, `whatsapp_conversations`, `whatsapp_messages`, `expert_curation_log` | Required by MOD-024–MOD-030 |
+| 5 | Amended §2 User Roles — added the `expert` role (independent automotive expert; owns maintenance rules; no servicing income) | Required by MOD-029 and PRD §50 |
+| 6 | Recorded the maintenance-decision principle: the rules engine is deterministic and authoritative; LLMs explain but never decide (ARCH-020) | Safety-relevant advice must be defensible and verifiable, not model-generated |
 
 **Version 2.1 — 2026-03-05**
 
@@ -2056,3 +2100,263 @@ frontend/src/portals/customer/components/agent/cards/ServiceSummaryCard.tsx
 - GET  /agent/session/{id} (customer, own only)
 - POST /agent/session/{id}/end (customer, own only)
 - GET  /admin/customers/{id}/memory (admin only)
+
+---
+
+## §19 — v1.2 Module Specifications (AI Maintenance Layer)
+
+> Product intent: PRD v2.1 §43–§52. This section is the binding technical contract.
+> Core principle: **maintenance decisions are deterministic; LLMs explain, never decide.**
+> Where this section conflicts with a v1.1 module doc, this section wins for v1.2 work.
+
+### §19.0 Overview & Build Order
+
+v1.2 adds 7 modules (MOD-024 – MOD-030) building a proactive vehicle-maintenance layer on top of the v1.1 AI features. Build order (Phase 8):
+
+```
+MOD-030 (AI Platform Layer)   [foundation — orchestrator, unified context, model routing]
+  → MOD-024 (Vehicle Usage Tracking)
+  → MOD-029 (Expert Role + Knowledge Curation)
+  → MOD-025 (Maintenance Knowledge Base + Rules Engine)
+  → MOD-026 (Proactive Maintenance Companion)
+  → MOD-027 (WhatsApp Channel Integration)
+  → MOD-028 (Conversational Buddy Check-in Agent)
+```
+
+**Amends §2 User Roles:** adds the `expert` role — an independent automotive expert who owns the maintenance rules. The `expert` role has NO financial stake in servicing volume and is NOT a provider sub-role. It operates through a dedicated section of the Admin portal (no separate portal).
+
+### §19.1 New Data Tables
+
+Brief definitions (full Alembic DDL written by `agent:db-migration`). All money columns `NUMERIC(12,2)`; all timestamps `TIMESTAMPTZ`; integer PKs.
+
+| Table | Purpose & key columns |
+|---|---|
+| `vehicle_usage` | One row per vehicle. `vehicle_id` (FK, unique), `terrain_profile` (`city`\|`highway`\|`mixed`\|`rough`), `monthly_km_band` (`lt_500`\|`500_1500`\|`1500_3000`\|`gt_3000`), `trip_pattern` (nullable), `use_type` (nullable), `profile_source` (`registration`\|`buddy_agent`), `profile_updated_at`. |
+| `odometer_readings` | Append-only. `vehicle_id` (FK), `reading_km`, `recorded_at`, `source` (`service_visit`\|`self_report`\|`buddy_agent`), `booking_id` (nullable FK). Calibrates self-reported distance. |
+| `maintenance_schedules` | Manufacturer baseline. `vehicle_type`, `make`, `model`, `year` (nullable → Type B general), `task_code`, `task_label`, `normal_interval_km`, `normal_interval_months`, `severe_interval_km`, `severe_interval_months`, `typical_cost_min`, `typical_cost_max`, `source_id` (FK `knowledge_sources`). |
+| `maintenance_rules` | Expert overrides on top of schedules. `schedule_id` (nullable), vehicle scope, `task_code`, adjusted intervals, `condition` (text — e.g. "unless >X km or rough terrain"), `rationale`, `expert_id` (FK), `status` (`draft`\|`active`\|`retired`), `version`, `created_at`. Append-only history; never hard-deleted. |
+| `maintenance_insights` | Precomputed per-vehicle output. `vehicle_id` (FK), `task_code`, `status` (`due`\|`due_soon`\|`not_due`\|`not_needed`), `recommendation_text`, `reason_text`, `estimated_due_km`, `estimated_due_date`, `computed_at`. `not_needed` carries the anti-upsell message. Regenerated by a scheduled job. |
+| `knowledge_sources` | Source registry. `name`, `source_type` (`manufacturer`\|`owner_community`\|`torqe_data`\|`editorial`), `trust_tier` (`gold`\|`high`\|`baseline`\|`low`). |
+| `knowledge_items` | Trust-tagged chatbot content. `source_id` (FK), `content`, `claim_type` (`spec`\|`reliability`\|`cost`\|`subjective`\|`marketing`), `trust_tier` (denormalised), vehicle scope, `embedding` (vector), `ingestion_status` (`pending`\|`approved`\|`rejected`), `classifier_flags` (JSONB), `approved_by` (expert_id), `approved_at`. |
+| `customer_context` | Single unified structured context per customer. `customer_id` (PK/FK), `facts` (JSONB — vehicles summary, usage, preferences, recent-interaction summary, open threads), `updated_at`. Distinct from `customer_memory` (raw session summaries); `customer_context` is the distilled, agent-facing view. |
+| `whatsapp_conversations` | `customer_id` (FK), `wa_phone` (`EncryptedString`), `window_expires_at` (24h window), `last_inbound_at`, `state` (`idle`\|`awaiting_reply`\|`in_buddy_flow`), `buddy_checklist` (JSONB — fields still needed). |
+| `whatsapp_messages` | Append-only log. `conversation_id` (FK), `direction` (`inbound`\|`outbound`), `wa_message_id`, `message_type` (`template`\|`freeform`), `template_name` (nullable), `body`, `status`, `created_at`. |
+| `expert_curation_log` | Audit. `expert_id` (FK), `action` (`rule_create`\|`rule_edit`\|`rule_retire`\|`knowledge_approve`\|`knowledge_reject`), `entity_type`, `entity_id`, `note`, `created_at`. Append-only (RULE-DB-007 style). |
+
+---
+
+### §19.2 MOD-024 — Vehicle Usage Tracking
+
+**Purpose:** Capture how each vehicle is actually used, so maintenance recommendations reflect real usage, not just elapsed time.
+
+**Key rules:**
+- A minimal driving profile (terrain + monthly km band) is collected during the `VehicleAdd` flow at vehicle registration.
+- An odometer reading is captured at every booking — recorded by the provider when the vehicle arrives. Stored in `odometer_readings` with `source = service_visit`.
+- The richer profile (`trip_pattern`, `use_type`) is gathered later by the buddy agent (MOD-028), not at registration.
+- Self-reported `monthly_km_band` is calibrated against real odometer deltas: if two `service_visit` readings imply a different rate, the stored estimate is corrected and the change is surfaced gently to the customer.
+- `vehicle_usage` is one row per vehicle, upserted; `odometer_readings` is append-only.
+
+**New endpoints:**
+- `POST /customers/me/vehicles/{id}/usage` — customer (kyc_verified) — set/update driving profile
+- `GET  /customers/me/vehicles/{id}/usage` — customer — read current profile + latest odometer
+- `POST /provider/bookings/{id}/odometer` — ops manager / owner — record odometer at intake
+
+**Business Rules:**
+- BR-USAGE-001: Driving profile at registration captures `terrain_profile` + `monthly_km_band` only (minimal).
+- BR-USAGE-002: Every booking intake records one `odometer_readings` row; the booking cannot move to `in_progress` without it.
+- BR-USAGE-003: When ≥2 `service_visit` readings exist, the effective monthly distance is the measured delta, overriding the self-reported band.
+- BR-USAGE-004: `terrain_profile ∈ {city, rough}` OR a short-trip pattern classifies the vehicle onto the manufacturer **severe** schedule; otherwise **normal**.
+
+**Acceptance Criteria:**
+- AC-USAGE-001: Adding a vehicle without a driving profile is rejected at the API with `422 VALIDATION_ERROR`.
+- AC-USAGE-002: Recording an odometer reading lower than the previous reading is rejected with `422 UNPROCESSABLE`.
+- AC-USAGE-003: After a second service-visit reading, `GET .../usage` reflects the calibrated monthly distance.
+
+---
+
+### §19.3 MOD-025 — Maintenance Knowledge Base + Rules Engine
+
+**Purpose:** The deterministic core. Decide, per vehicle and task, whether maintenance is `due`, `due_soon`, `not_due`, or `not_needed` — including the anti-upsell "you don't need this" outcome.
+
+**Key rules:**
+- The rules engine (`app/maintenance/rules_engine.py`) is **pure deterministic code** — no LLM calls (ARCH-020).
+- Decision inputs: `maintenance_schedules` (baseline) + applicable `maintenance_rules` (expert overrides) + `vehicle_usage` + `odometer_readings`.
+- Resolution order per task: active `maintenance_rules` for the vehicle scope → `maintenance_schedules` Type A (make+model+year) → Type B (year NULL) → graceful "no data" outcome.
+- `not_needed` is produced when the manufacturer interval has elapsed but the expert rule + usage data indicate the task is not yet required (e.g. "oil: 6mo baseline, but `not_needed` until 8mo unless km/terrain threshold crossed"). The `reason_text` states why.
+- Torqe's aggregated booking history feeds the cost ranges and informs expert rule-making — it never silently overrides a rule.
+- `knowledge_sources` and `knowledge_items` back the chatbot's tiered-trust answers (ARCH-026).
+
+**New endpoints:**
+- `GET  /vehicles/{id}/maintenance/schedule` — customer — resolved schedule for their vehicle
+- `GET  /expert/maintenance/rules` — expert — list/search rules
+- `POST /expert/maintenance/rules` — expert — create a rule (see MOD-029)
+- `PATCH /expert/maintenance/rules/{id}` — expert — edit/retire a rule
+
+**Business Rules:**
+- BR-MAINT-001: The rules engine MUST NOT call an LLM. Maintenance status is computed deterministically (ARCH-020).
+- BR-MAINT-002: Rule resolution follows `maintenance_rules` → schedule Type A → schedule Type B → graceful fallback. Never skip a tier.
+- BR-MAINT-003: A `not_needed` result MUST carry a non-empty `reason_text` and the condition under which it would become `due`.
+- BR-MAINT-004: `severe` vs `normal` schedule selection is driven by `vehicle_usage` per BR-USAGE-004.
+- BR-MAINT-005: All configurable thresholds (km tolerances, due-soon window) live in `PlatformConfig` — never hardcoded (ARCH-009).
+
+**Acceptance Criteria:**
+- AC-MAINT-001: A vehicle past the manufacturer interval but inside an expert `not_needed` condition returns `status = not_needed` with a populated reason.
+- AC-MAINT-002: Identical inputs always yield an identical decision (determinism).
+- AC-MAINT-003: A vehicle with no Type A or Type B schedule returns a graceful "insufficient data" outcome — never an error, never a guess.
+- AC-MAINT-004: A `rough`-terrain vehicle is evaluated against the severe schedule.
+
+---
+
+### §19.4 MOD-026 — Proactive Maintenance Companion
+
+**Purpose:** Surface each vehicle's maintenance picture to the customer proactively — the "relationship manager" experience.
+
+**Key rules:**
+- Insights are **precomputed** by `app/jobs/maintenance_jobs.py` into `maintenance_insights` on a schedule (default weekly + on each new odometer reading). Request handlers read precomputed rows only (ARCH-021).
+- The job calls the MOD-025 rules engine per vehicle/task; an LLM (cheap tier) renders `recommendation_text` and `reason_text` from the engine's structured output — the LLM does not decide.
+- The companion presents both "due/upcoming" and "not needed — save your money" items; the anti-upsell items are first-class, not hidden.
+- Customer-facing surface: a maintenance panel in the customer portal; key insights also delivered via notification (email; WhatsApp post-MOD-027).
+
+**New endpoints:**
+- `GET /customers/me/vehicles/{id}/maintenance/insights` — customer — precomputed insights
+- `GET /customers/me/maintenance/summary` — customer — across all owned vehicles
+
+**Business Rules:**
+- BR-PROAC-001: Insights are read from `maintenance_insights`; no insight is computed inside a request handler (ARCH-021).
+- BR-PROAC-002: The insight-generation job is idempotent — re-running it for a vehicle replaces that vehicle's rows without duplication (ARCH-015).
+- BR-PROAC-003: Every `not_needed` insight is shown to the customer with equal prominence to `due` insights.
+- BR-PROAC-004: Insight text is generated by the cheap model tier (ARCH-025); the maintenance decision comes only from the rules engine.
+
+**Acceptance Criteria:**
+- AC-PROAC-001: `GET .../insights` returns within the §10.7 latency target (served from precomputed rows).
+- AC-PROAC-002: Recording a new odometer reading triggers regeneration of that vehicle's insights.
+- AC-PROAC-003: A vehicle with a `not_needed` task shows the anti-upsell message in the summary.
+
+---
+
+### §19.5 MOD-027 — WhatsApp Channel Integration
+
+**Purpose:** Add WhatsApp as a customer channel, primarily to host the buddy check-in (MOD-028).
+
+**Key rules:**
+- Integration via the **Meta WhatsApp Cloud API directly** (no BSP).
+- Inbound messages arrive on `POST /webhooks/whatsapp`; the webhook MUST verify the Meta signature before any processing (mirrors ARCH-016 webhook discipline).
+- **24-hour window (ARCH-024):** business-initiated messages outside an open window MUST use a pre-approved template; free-form sends are allowed only when `whatsapp_conversations.window_expires_at` is in the future. Every customer inbound message refreshes the window.
+- Opt-in is required before any WhatsApp message is sent; opt-in state stored on the customer profile.
+- `wa_phone` stored via `EncryptedString`; decrypted only at send time (consistent with ARCH-019).
+
+**New endpoints:**
+- `POST /webhooks/whatsapp` — public, Meta-signature-verified — inbound messages + status callbacks
+- `GET  /webhooks/whatsapp` — public — Meta webhook verification handshake
+- `POST /customers/me/whatsapp/opt-in` — customer — enable WhatsApp; capture consent
+
+**Business Rules:**
+- BR-WA-001: The inbound webhook MUST verify the Meta signature before any DB read/write.
+- BR-WA-002: A free-form outbound message is sent only when the 24h window is open; otherwise an approved template is used (ARCH-024).
+- BR-WA-003: No WhatsApp message is sent to a customer who has not opted in.
+- BR-WA-004: Outbound and inbound messages are logged to `whatsapp_messages`; `wa_message_id` is used for idempotency on status callbacks.
+
+**Acceptance Criteria:**
+- AC-WA-001: An inbound webhook with an invalid signature is rejected with `400` and no state change.
+- AC-WA-002: A free-form send attempted outside an open window is blocked and falls back to a template.
+- AC-WA-003: A duplicate status callback (same `wa_message_id`) is acknowledged with no duplicate processing.
+
+---
+
+### §19.6 MOD-028 — Conversational Buddy Check-in Agent
+
+**Purpose:** A monthly WhatsApp conversation, in a warm "car buddy" persona, that gathers the rich driving profile and surfaces vehicle problems — without feeling like a form.
+
+**Key rules:**
+- **Bounded and goal-driven:** the agent has a fixed field checklist (`buddy_checklist`) and a turn budget (default 6). It asks for the next missing field per turn, dressed in persona, and concludes warmly when the checklist is complete or the budget is exhausted.
+- Runs on the **cheap model tier** with a cached persona/system prompt (ARCH-025).
+- Opener is a pre-approved WhatsApp template; the free-form conversation runs inside the 24h window opened by the customer's reply (ARCH-024).
+- On completion, extracted fields are written to `vehicle_usage` (`profile_source = buddy_agent`); any odometer figure mentioned is written to `odometer_readings` (`source = buddy_agent`); any reported problem is written to `customer_context` as an open thread.
+- The buddy agent is a routed specialist — it never calls another agent (ARCH-022); it reads/writes `customer_context` via the deterministic context service (ARCH-023).
+- Scheduled monthly per opted-in customer by a Celery Beat job.
+
+**New endpoints:** none customer-facing — driven by the WhatsApp webhook (MOD-027) and a Celery Beat schedule.
+
+**Business Rules:**
+- BR-BUDDY-001: The conversation MUST terminate at or before the configured turn budget.
+- BR-BUDDY-002: The agent runs on the cheap model tier; the persona prompt is cached.
+- BR-BUDDY-003: Extracted profile data is written to `vehicle_usage`; the agent never writes maintenance rules or insights.
+- BR-BUDDY-004: If the customer does not reply to the template opener, no further free-form message is sent (window never opened).
+- BR-BUDDY-005: The monthly schedule is idempotent — one open buddy conversation per customer at a time.
+
+**Acceptance Criteria:**
+- AC-BUDDY-001: A completed conversation populates `vehicle_usage` with `profile_source = buddy_agent`.
+- AC-BUDDY-002: The conversation never exceeds the turn budget.
+- AC-BUDDY-003: A reported problem (e.g. "brakes squeak") is recorded as an open thread in `customer_context`.
+
+---
+
+### §19.7 MOD-029 — Expert Role + Knowledge Curation
+
+**Purpose:** Give independent experts the tools to own the maintenance rules and gate scraped knowledge.
+
+**Key rules:**
+- New `expert` role (amends §2). Experts work in a dedicated Admin-portal section; they are not provider sub-roles and have no servicing income.
+- `maintenance_rules` are writable ONLY by the `expert` role (ARCH-027). Providers may submit observations (free-text, queued for expert review) but cannot write rules.
+- Rule edits are versioned and append-only; every expert action is written to `expert_curation_log` before the action (log-before-act, consistent with ARCH-008).
+- **Knowledge ingestion gate (ARCH-028):** scraped content enters `knowledge_items` as `ingestion_status = pending`. An LLM pre-classifier (batched, off the hot path) flags marketing/sponsored copy, classifies `claim_type`, and proposes a `trust_tier`. An expert confirms or corrects via the existing scrape approval queue → `approved` / `rejected`. Only `approved` items are query-visible.
+- Torqe's own customer reviews bypass the gate — ingested directly at `trust_tier = gold`.
+
+**New endpoints:**
+- `GET  /expert/curation/queue` — expert — pending `knowledge_items` with classifier proposals
+- `POST /expert/curation/{id}/approve` — expert — approve/correct trust tier + claim type
+- `POST /expert/curation/{id}/reject` — expert — reject an item
+- `GET  /expert/observations` — expert — provider-submitted observations
+- `POST /provider/maintenance/observations` — ops manager / owner — submit a field observation (queued, non-binding)
+
+**Business Rules:**
+- BR-EXP-001: Only the `expert` role may create, edit, or retire `maintenance_rules` (ARCH-027).
+- BR-EXP-002: Every expert action writes an `expert_curation_log` row before the action.
+- BR-EXP-003: `knowledge_items` are query-visible only when `ingestion_status = approved`.
+- BR-EXP-004: Provider observations are advisory input only — they never alter a rule automatically.
+- BR-EXP-005: Maintenance rule changes are versioned; prior versions are retained, never overwritten.
+
+**Acceptance Criteria:**
+- AC-EXP-001: A non-expert role calling `POST /expert/maintenance/rules` receives `403 FORBIDDEN`.
+- AC-EXP-002: A pending `knowledge_item` is never returned by any customer-facing query.
+- AC-EXP-003: Approving an item writes `approved_by` + `approved_at` and an `expert_curation_log` row.
+
+---
+
+### §19.8 MOD-030 — AI Platform Layer
+
+**Purpose:** The cross-cutting foundation for all agents — orchestration, unified context, and model routing. Built first in Phase 8.
+
+**Key rules:**
+- **Orchestrator** (`app/ai_platform/orchestrator.py`) — classifies each interaction's intent and routes it to exactly ONE specialist (AI Search, maintenance chatbot, buddy). Routing is lightweight (rules + cheap-tier classification). Agents never call agents (ARCH-022).
+- **Context service** (`app/ai_platform/context_service.py`) — deterministic assembly of `customer_context`. Each specialist declares the context fields it needs; the service runs DB queries and renders a compact markdown context block. No LLM call (ARCH-023).
+- **Summarizer** (`app/jobs/ai_platform_jobs.py`) — a scheduled, off-request LLM job that distils raw conversation transcripts (`customer_memory`) into structured facts in `customer_context`.
+- **Model router** (`app/ai_platform/model_router.py`) — config-driven three-tier routing (`cheap` / `mid` / `frontier`). Feature code requests a tier, never a model id (ARCH-025). The tier→model map is environment config; during development all tiers may point at one free model, swapped to paid models before the pilot launch.
+- **Cost controls** — prompt caching on system prompts + shared context; semantic caching of common answers; a configurable monthly spend cap with alerting; graceful degradation (cached/cheaper response) on quota exhaustion — AI features must never hard-fail.
+
+**Configuration (env vars):**
+```
+AI_MODEL_TIER_CHEAP=        # buddy agent, intent routing, data extraction
+AI_MODEL_TIER_MID=          # standard chatbot answers
+AI_MODEL_TIER_FRONTIER=     # complex maintenance explanation, review synthesis
+AI_MONTHLY_SPEND_CAP_USD=   # hard cap; triggers degradation + alert
+AI_PROMPT_CACHE_ENABLED=true
+AI_SEMANTIC_CACHE_TTL=86400
+```
+
+**Business Rules:**
+- BR-AIPLAT-001: Every AI interaction is routed by the orchestrator to exactly one specialist (ARCH-022).
+- BR-AIPLAT-002: Context assembly is deterministic; the context service makes no LLM call (ARCH-023).
+- BR-AIPLAT-003: Feature code selects a model tier, never a model id; the tier map is config-driven (ARCH-025).
+- BR-AIPLAT-004: On monthly spend cap breach, AI features degrade gracefully (cached/cheaper response) and never hard-fail; an alert is raised.
+- BR-AIPLAT-005: The transcript summarizer runs only as a scheduled job — never on the request path.
+
+**Acceptance Criteria:**
+- AC-AIPLAT-001: An interaction is dispatched to exactly one specialist; no agent-to-agent call occurs.
+- AC-AIPLAT-002: The context service returns assembled context with zero LLM calls.
+- AC-AIPLAT-003: With the spend cap set to 0, AI endpoints return a graceful degraded response, not a 5xx error.
+- AC-AIPLAT-004: Swapping the tier→model config requires no change to feature code.
+
+---
+
+*SPECS v2.2 — §19 added for the v1.2 AI Maintenance Layer. All v1.0/v1.1 contracts (§1–§18) preserved unchanged. Binding for MOD-024–MOD-030.*

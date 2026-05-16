@@ -1,6 +1,7 @@
 # Torqe — Initial Implementation Plan
-> **Version:** 1.0 | **Date:** 2026-03-05 | **Based on:** Torqe PRD v2.0
-> **Stack:** FastAPI (async) · SQLAlchemy 2.x · PostgreSQL 16 · Celery + Redis · Razorpay · Surepass
+> **Version:** 1.1 | **Date:** 2026-05-17 | **Based on:** Torqe PRD v2.1 + SPECS.md v2.2
+> **Stack:** FastAPI (async) · SQLAlchemy 2.x · PostgreSQL 16 · Celery + Redis · Razorpay · Surepass · WhatsApp Cloud API
+> **Changelog:** v1.0 → v1.1 — Added Areas 19–25 (v1.2 AI Maintenance Layer); v1.0 Areas 1–18 unchanged.
 
 ---
 
@@ -1563,5 +1564,206 @@ torqe-backend/
 
 ---
 
-*End of Torqe Initial Implementation Plan v1.0*
-*Next step: Begin with Areas 14 → 11 → 3 → 4 in order. Each area should have a feature branch, passing tests, and a deployed staging migration before merging.*
+## v1.2 — AI Maintenance Layer (Areas 19–25)
+
+> Added in Impl Plan v1.1. Full binding contracts live in **SPECS.md §19** (MOD-024–MOD-030);
+> product intent in **PRD v2.1 §43–§52**. These areas cover technical choices and critical
+> edge cases — refer to SPECS §19 for data tables, endpoints, business rules, and acceptance criteria.
+
+### v1.2 Build Sequence
+
+Phase 8 is sequential — MOD-030 is the foundation every other v1.2 module depends on:
+
+```
+Area 19 (MOD-030 AI Platform Layer)        ← build first
+  → Area 20 (MOD-024 Vehicle Usage Tracking)
+  → Area 25 (MOD-029 Expert Role + Curation)
+  → Area 21 (MOD-025 Maintenance Knowledge Base + Rules Engine)
+  → Area 22 (MOD-026 Proactive Maintenance Companion)
+  → Area 23 (MOD-027 WhatsApp Channel)
+  → Area 24 (MOD-028 Conversational Buddy Agent)
+```
+
+**Guiding principle for all v1.2 work:** maintenance decisions are deterministic (rules engine);
+LLMs explain output, never decide it (ARCH-020). The AI layer is cost-engineered — tiered model
+routing, precomputed insights, caching — and must never hard-fail.
+
+---
+
+## Area 19: AI Platform Layer (MOD-030)
+
+### Summary of Scope
+
+The cross-cutting AI foundation, built first: an **orchestrator** (routes each interaction to exactly one specialist), a **deterministic context-assembly service**, a scheduled **transcript summarizer**, a config-driven **model router**, and **cost controls**. New package: `app/ai_platform/`. Full contract: SPECS §19.8.
+
+### Key Technical Choices
+
+- **Orchestrator routing** — rules-first (keyword/intent heuristics); fall back to a cheap-tier LLM classifier only for genuinely ambiguous input. Routing must stay cheap and fast.
+- **Context service** — pure code. Each specialist declares a field manifest; the service runs the matching DB queries against `customer_context` and renders a compact markdown block. No LLM call (ARCH-023).
+- **Model router** — `app/ai_platform/model_router.py` exposes `get_model(tier)`; the `tier → model` map is env config. Feature code requests `cheap`/`mid`/`frontier`, never a model id (ARCH-025).
+- **Caching** — Anthropic-style prompt caching on system prompts + shared context; a Redis semantic cache keyed on the normalized question for common chatbot answers.
+- **Cost cap** — running spend tracked in Redis; on breach the router downgrades tier / serves cache and raises an alert.
+
+### Critical Edge Cases
+
+| Case | Handling |
+|---|---|
+| Orchestrator cannot classify intent | Route to the maintenance chatbot as the safe default — never error |
+| `customer_context` empty (new customer) | Context service returns a valid minimal block, never null |
+| Model provider returns 429 / error | Router retries once at the same tier, then degrades; AI never hard-fails (PRD §51.3) |
+| Spend cap hit mid-conversation | Finish the current turn from cache / cheap tier; never abort the user mid-sentence |
+
+---
+
+## Area 20: Vehicle Usage Tracking (MOD-024)
+
+### Summary of Scope
+
+Capture real per-vehicle usage: a minimal driving profile at registration, an odometer reading at every service visit, and odometer-calibrated distance estimates. Tables: `vehicle_usage`, `odometer_readings`. Full contract: SPECS §19.2.
+
+### Key Technical Choices
+
+- `vehicle_usage` is one upserted row per vehicle; `odometer_readings` is append-only.
+- Odometer captured on the provider side at booking intake; the booking cannot move to `in_progress` without it (BR-USAGE-002).
+- Distance estimation: with ≥2 `service_visit` readings, use the measured delta; otherwise interpolate from the self-reported `monthly_km_band`.
+- `severe` vs `normal` schedule classification (consumed by Area 21) is derived here from `terrain_profile` + trip pattern.
+
+### Critical Edge Cases
+
+| Case | Handling |
+|---|---|
+| Vehicle added with no driving profile | Reject at API — `422 VALIDATION_ERROR` |
+| Odometer reading lower than the previous one | Reject — `422 UNPROCESSABLE` (odometer cannot decrease) |
+| Self-reported km contradicts measured delta | Measured delta wins; stored estimate is corrected and surfaced gently to the customer |
+| Vehicle never returns for a 2nd service | Estimation stays on the self-reported band — acceptable, flagged lower-confidence |
+
+---
+
+## Area 21: Maintenance Knowledge Base + Rules Engine (MOD-025)
+
+### Summary of Scope
+
+The deterministic core: decide per vehicle+task whether maintenance is `due` / `due_soon` / `not_due` / `not_needed`, including the anti-upsell outcome. New package: `app/maintenance/`. Tables: `maintenance_schedules`, `maintenance_rules`, `knowledge_sources`, `knowledge_items`. Full contract: SPECS §19.3.
+
+### Key Technical Choices
+
+- `rules_engine.py` is **pure deterministic Python — no LLM calls** (ARCH-020). Same inputs always yield the same decision.
+- Resolution order per task: active `maintenance_rules` → `maintenance_schedules` Type A (make+model+year) → Type B (year NULL) → graceful "insufficient data".
+- Manufacturer schedules seed the baseline; Torqe's aggregated booking history informs cost ranges and expert rule-making — it never silently overrides a rule.
+- All tolerances / windows come from `PlatformConfig` (ARCH-009).
+
+### Critical Edge Cases
+
+| Case | Handling |
+|---|---|
+| Vehicle past manufacturer interval but inside an expert `not_needed` condition | Return `not_needed` with a populated `reason_text` and the condition that would make it `due` |
+| No Type A or Type B schedule for the vehicle | Graceful "insufficient data" outcome — never an error, never a guessed interval |
+| Conflicting active rules for the same task | Most-specific scope wins; ties resolved by latest `version` |
+| Manufacturer data and Torqe data disagree sharply | Surface to the expert for a rule; do not auto-resolve |
+
+---
+
+## Area 22: Proactive Maintenance Companion (MOD-026)
+
+### Summary of Scope
+
+Precompute and surface each vehicle's maintenance picture proactively — the "relationship manager" experience, including first-class anti-upsell ("you don't need this") items. Table: `maintenance_insights`. Job: `app/jobs/maintenance_jobs.py`. Full contract: SPECS §19.4.
+
+### Key Technical Choices
+
+- Insights are **precomputed** by a Celery job (weekly + on each new odometer reading) into `maintenance_insights`; request handlers only read (ARCH-021).
+- The job calls the Area 21 rules engine, then a **cheap-tier LLM** renders `recommendation_text` / `reason_text` from the engine's structured output — the LLM never decides.
+- The job is idempotent — re-running for a vehicle replaces that vehicle's rows without duplication.
+
+### Critical Edge Cases
+
+| Case | Handling |
+|---|---|
+| Insight requested before the first job run | Return an "analysis pending" state, not an empty screen |
+| Job partially fails across many vehicles | Per-vehicle isolation — one vehicle's failure does not block others; failed ones retried |
+| `not_needed` insights | Shown with equal prominence to `due` insights — never hidden (the anti-upsell promise) |
+
+---
+
+## Area 23: WhatsApp Channel Integration (MOD-027)
+
+### Summary of Scope
+
+Add WhatsApp as a customer channel via the Meta WhatsApp Cloud API (direct, no BSP), primarily to host the buddy check-in. Integration: `app/integrations/whatsapp.py`. Tables: `whatsapp_conversations`, `whatsapp_messages`. Full contract: SPECS §19.5.
+
+### Key Technical Choices
+
+- Inbound webhook (`POST /webhooks/whatsapp`) verifies the Meta signature before any processing — same discipline as the Razorpay webhook (ARCH-016 style).
+- **24-hour window** tracked on `whatsapp_conversations.window_expires_at`; checked before every free-form outbound send. Outside the window → pre-approved template only (ARCH-024).
+- `wa_phone` stored via `EncryptedString`; decrypted only at send time (ARCH-019 style).
+- Opt-in required and consent-logged before any message is sent.
+
+### Critical Edge Cases
+
+| Case | Handling |
+|---|---|
+| Invalid Meta signature on inbound webhook | Reject `400`, no state change |
+| Free-form send attempted outside the 24h window | Blocked; fall back to an approved template |
+| Duplicate status callback (same `wa_message_id`) | Idempotent — acknowledge, no reprocessing |
+| Customer not opted in | No message sent |
+
+### Resolved Decisions (WhatsApp)
+
+- Provider: **Meta Cloud API direct** (no BSP) — cheapest, most control.
+- Meta business verification + template approval have calendar lead time — begin on day one of the build.
+
+---
+
+## Area 24: Conversational Buddy Check-in Agent (MOD-028)
+
+### Summary of Scope
+
+A monthly WhatsApp conversation in a warm "car buddy" persona that gathers the rich driving profile and surfaces problems — bounded, not open-ended. Package: `app/agent/buddy/`. Full contract: SPECS §19.6.
+
+### Key Technical Choices
+
+- **Bounded + goal-driven**: a fixed field checklist (`whatsapp_conversations.buddy_checklist`) + a turn budget (default 6). Each turn asks for the next missing field, dressed in persona; the agent concludes when the checklist is full or the budget is spent.
+- Runs on the **cheap model tier** with a cached persona/system prompt (ARCH-025).
+- Template opener; free-form conversation runs inside the 24h window opened by the customer's reply.
+- On completion: writes `vehicle_usage` (`profile_source=buddy_agent`), any odometer figure to `odometer_readings`, any reported problem to `customer_context` as an open thread.
+- A routed specialist — never calls another agent (ARCH-022).
+
+### Critical Edge Cases
+
+| Case | Handling |
+|---|---|
+| Customer never replies to the template opener | No window opens — no further messages; retry next cycle |
+| Customer goes off-topic / chatty | Persona acknowledges warmly, steers back; turn budget still caps the conversation |
+| Turn budget reached before checklist complete | Save partial data, conclude warmly, mark remaining fields for next month |
+| Two monthly cycles overlap | One open buddy conversation per customer at a time (idempotent schedule) |
+
+---
+
+## Area 25: Expert Role + Knowledge Curation (MOD-029)
+
+### Summary of Scope
+
+A new independent `expert` role that owns the maintenance rules and gates scraped knowledge. Operates in a dedicated Admin-portal section. Table: `expert_curation_log`. Full contract: SPECS §19.7.
+
+### Key Technical Choices
+
+- `expert` is a new role (amends SPECS §2) — independent, no servicing income, not a provider sub-role.
+- `maintenance_rules` writable **only** by `expert` (ARCH-027); providers may submit advisory observations only.
+- Every expert action writes `expert_curation_log` before the action (log-before-act, ARCH-008 style).
+- **Ingestion gate**: scraped content enters `knowledge_items` as `pending`; an off-hot-path LLM pre-classifier flags marketing, classifies `claim_type`, proposes a `trust_tier`; an expert confirms/corrects via the existing scrape approval queue. Only `approved` items are query-visible (ARCH-028).
+- Torqe's own customer reviews bypass the gate — ingested at `trust_tier=gold`.
+
+### Critical Edge Cases
+
+| Case | Handling |
+|---|---|
+| Non-expert calls an expert endpoint | `403 FORBIDDEN` |
+| Pending `knowledge_item` reaches a customer query | Must never happen — only `approved` items are query-visible |
+| Classifier mislabels marketing as genuine | Expert correction is final; classifier output is only a proposal |
+| Expert retires a rule still referenced by insights | Rule versioned to `retired`; next insight job recomputes without it |
+
+---
+
+*End of Torqe Implementation Plan v1.1*
+*v1.0 next step: Begin with Areas 14 → 11 → 3 → 4 in order. Each area should have a feature branch, passing tests, and a deployed staging migration before merging.*
+*v1.2 next step: Build Area 19 (AI Platform Layer) first, then follow the v1.2 Build Sequence above.*
