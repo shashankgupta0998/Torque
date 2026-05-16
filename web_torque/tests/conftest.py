@@ -18,14 +18,21 @@ TEST_DATABASE_URL = os.environ.get(
 
 @pytest_asyncio.fixture(scope="session")
 async def test_engine():
-    """Session-scoped engine; builds the full schema once, drops it at the end."""
+    """Session-scoped engine; builds the full schema once, drops it at the end.
+
+    Uses DROP SCHEMA ... CASCADE rather than Base.metadata.drop_all because the
+    schema contains mutually-dependent foreign keys (users <-> service_providers)
+    that cannot be topologically sorted by SQLAlchemy's metadata-driven drop.
+    """
     engine = create_async_engine(TEST_DATABASE_URL, echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
         await conn.run_sync(Base.metadata.create_all)
     yield engine
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
     await engine.dispose()
 
 
