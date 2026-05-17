@@ -126,6 +126,9 @@ def fake_redis(monkeypatch):
     monkeypatch.setattr("app.core.redis.redis_client", fake)
     monkeypatch.setattr("app.dependencies.rate_limit.redis_client", fake)
     monkeypatch.setattr("app.routers.bookings.redis_client", fake)
+    # The agent session store lazily builds its own connection from
+    # settings.REDIS_URL; seed its module global so it uses the fake too.
+    monkeypatch.setattr("app.agent.session_store._redis", fake)
     return fake
 
 
