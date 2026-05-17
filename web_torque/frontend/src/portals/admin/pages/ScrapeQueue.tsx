@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle, XCircle, Eye, FileText, Clock } from 'lucide-react'
+import { CheckCircle, XCircle, Eye, FileText } from 'lucide-react'
 
 import { Button, Card, Badge, Modal, StatusBadge, SkeletonList, EmptyState } from '@/design-system'
 import {
@@ -15,7 +15,6 @@ import {
   actionScrapeQueueItem,
   type ScrapeQueueItem,
 } from '@/services/admin'
-import { PaginationMeta } from '@/design-system'
 
 export default function ScrapeQueue() {
   const queryClient = useQueryClient()
@@ -29,7 +28,7 @@ export default function ScrapeQueue() {
 
   const { data, isLoading } = useQuery({
     queryKey: ['adminScrapeQueue', page, limit, statusFilter],
-    queryFn: () => getScrapeQueue({ page, page_size: limit, status: statusFilter }),
+    queryFn: () => getScrapeQueue({ page, limit, status: statusFilter }),
   })
 
   const items = data?.items ?? []
@@ -148,7 +147,7 @@ export default function ScrapeQueue() {
                         )}
                       </td>
                       <td className="p-3 hidden sm:table-cell">
-                        <Badge variant="secondary">{item.source_type || 'unknown'}</Badge>
+                        <Badge variant="default">{item.source_type || 'unknown'}</Badge>
                       </td>
                       <td className="p-3 hidden md:table-cell text-content-body">
                         {changeCount} field{changeCount !== 1 ? 's' : ''}
@@ -262,7 +261,7 @@ export default function ScrapeQueue() {
           <div className="space-y-4">
             {/* Source info */}
             <div className="flex flex-wrap gap-2">
-              <Badge variant="secondary">{selectedItem.source_type}</Badge>
+              <Badge variant="default">{selectedItem.source_type}</Badge>
               {selectedItem.vehicle_document_id ? (
                 <Badge variant="info">Update</Badge>
               ) : (
@@ -294,7 +293,7 @@ export default function ScrapeQueue() {
                             change.action === 'added'
                               ? 'success'
                               : change.action === 'removed'
-                                ? 'danger'
+                                ? 'error'
                                 : 'warning'
                           }
                         >
