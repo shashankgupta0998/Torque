@@ -44,3 +44,23 @@ async def list_for_vehicle(
         .order_by(MaintenanceInsight.task_code.asc())
     )
     return list(result.scalars().all())
+
+
+async def list_for_vehicles(
+    db: AsyncSession, vehicle_ids: list[int]
+) -> list[MaintenanceInsight]:
+    """Every precomputed insight for a set of vehicles — one query.
+
+    Ordered by (vehicle_id, task_code) so the caller can group deterministically.
+    """
+    if not vehicle_ids:
+        return []
+    result = await db.execute(
+        select(MaintenanceInsight)
+        .where(MaintenanceInsight.vehicle_id.in_(vehicle_ids))
+        .order_by(
+            MaintenanceInsight.vehicle_id.asc(),
+            MaintenanceInsight.task_code.asc(),
+        )
+    )
+    return list(result.scalars().all())

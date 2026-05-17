@@ -101,3 +101,40 @@ export async function addVehicle(payload: AddVehicleDTO): Promise<Vehicle> {
 export async function deleteVehicle(id: number): Promise<void> {
   await api.delete(`/customers/me/vehicles/${id}`);
 }
+
+// ---------------------------------------------------------------------------
+// Maintenance panel (MOD-026)
+// ---------------------------------------------------------------------------
+
+export type MaintenanceStatus = "due" | "due_soon" | "not_due" | "not_needed";
+
+export interface MaintenanceInsight {
+  task_code: string;
+  task_label: string;
+  status: MaintenanceStatus;
+  recommendation: string;
+  reason: string;
+  interval_km: number | null;
+  interval_months: number | null;
+  generated_at: string;
+}
+
+export interface VehicleMaintenance {
+  vehicle_id: number;
+  make: string;
+  model: string;
+  year: number;
+  registration_number: string;
+  insights: MaintenanceInsight[];
+}
+
+/**
+ * Get every vehicle's precomputed maintenance insights.
+ * GET /customers/me/maintenance
+ */
+export async function getMaintenancePanel(): Promise<VehicleMaintenance[]> {
+  const { data } = await api.get<VehicleMaintenance[]>(
+    "/customers/me/maintenance",
+  );
+  return data;
+}

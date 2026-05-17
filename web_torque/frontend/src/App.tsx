@@ -46,6 +46,9 @@ const BookingFlow = lazy(
 const VehicleList = lazy(
   () => import('@/portals/customer/pages/VehicleList')
 )
+const MaintenancePanel = lazy(
+  () => import('@/portals/customer/pages/MaintenancePanel')
+)
 const ProviderSearch = lazy(
   () => import('@/portals/customer/pages/ProviderSearch')
 )
@@ -209,6 +212,7 @@ export default function App() {
                     element={<BookingFlow />}
                   />
                   <Route path="vehicles" element={<VehicleList />} />
+                  <Route path="maintenance" element={<MaintenancePanel />} />
                   <Route path="search" element={<ProviderSearch />} />
                   <Route
                     path="providers/:id"

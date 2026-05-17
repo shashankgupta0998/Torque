@@ -30,7 +30,12 @@ from app.dependencies.auth import get_current_user, require_kyc_verified
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.vehicle_usage import VehicleUsage
-from app.repositories import booking_repo, user_repo, vehicle_repo
+from app.repositories import (
+    booking_repo,
+    insight_repo,
+    user_repo,
+    vehicle_repo,
+)
 from app.schemas.common import PaginatedResponse, PaginationMeta
 from app.schemas.customer import (
     AddressDTO,
@@ -482,6 +487,79 @@ async def get_vehicle_usage(
         profile_updated_at=usage.profile_updated_at,
         calibration_note=usage.calibration_note,
     )
+
+
+# ── Maintenance panel (MOD-026) ──────────────────────────────────────
+
+
+class MaintenanceInsightItem(BaseModel):
+    """One precomputed maintenance insight for a task."""
+
+    task_code: str
+    task_label: str
+    status: str  # due | due_soon | not_due | not_needed
+    recommendation: str
+    reason: str
+    interval_km: int | None
+    interval_months: int | None
+    generated_at: datetime
+
+
+class VehicleMaintenancePanel(BaseModel):
+    """A vehicle and its precomputed maintenance insights."""
+
+    vehicle_id: int
+    make: str
+    model: str
+    year: int
+    registration_number: str
+    insights: list[MaintenanceInsightItem]
+
+
+@router.get(
+    "/customers/me/maintenance",
+    response_model=list[VehicleMaintenancePanel],
+)
+async def get_maintenance_panel(
+    user: User = Depends(require_kyc_verified),
+    db: AsyncSession = Depends(get_db),
+):
+    """GET /customers/me/maintenance — every vehicle with its maintenance insights.
+
+    A pure read of precomputed `maintenance_insights` rows (ARCH-021) — fast,
+    never a live computation. `not_needed` insights are returned alongside `due`
+    ones; the panel renders them with equal prominence.
+    """
+    vehicles = await vehicle_repo.get_customer_vehicles(db, user.id)
+    insights = await insight_repo.list_for_vehicles(db, [v.id for v in vehicles])
+
+    by_vehicle: dict[int, list] = {}
+    for ins in insights:
+        by_vehicle.setdefault(ins.vehicle_id, []).append(ins)
+
+    return [
+        VehicleMaintenancePanel(
+            vehicle_id=v.id,
+            make=v.make,
+            model=v.model_name,
+            year=v.year,
+            registration_number=v.registration_number,
+            insights=[
+                MaintenanceInsightItem(
+                    task_code=ins.task_code,
+                    task_label=ins.task_label,
+                    status=ins.status,
+                    recommendation=ins.recommendation,
+                    reason=ins.reason,
+                    interval_km=ins.interval_km,
+                    interval_months=ins.interval_months,
+                    generated_at=ins.generated_at,
+                )
+                for ins in by_vehicle.get(v.id, [])
+            ],
+        )
+        for v in vehicles
+    ]
 
 
 # ── Bookings ─────────────────────────────────────────────────────────
