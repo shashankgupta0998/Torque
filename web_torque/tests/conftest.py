@@ -99,6 +99,21 @@ def mock_razorpay(monkeypatch):
 
 
 @pytest.fixture
+def mock_refund(monkeypatch):
+    """Patch the Celery refund task so .delay() records calls instead of
+    enqueueing to a real broker.
+
+    Both the cancellation handlers (today) and cancellation_service (after the
+    refactor) import refund_booking_fee lazily — `from app.jobs.payment_jobs
+    import refund_booking_fee` inside the function body — so patching the
+    module attribute is picked up at call time.
+    """
+    fake = MagicMock()
+    monkeypatch.setattr("app.jobs.payment_jobs.refund_booking_fee", fake)
+    return fake
+
+
+@pytest.fixture
 def fake_redis(monkeypatch):
     """In-memory async Redis fake, fresh per test.
 
@@ -242,4 +257,81 @@ async def prebooking_graph(db):
 
     return SimpleNamespace(
         customer=customer, provider=provider, service=service, vehicle=vehicle
+    )
+
+
+@pytest_asyncio.fixture
+async def cancellation_graph(db):
+    """Customer + admin + provider_owner (with provider_id) + provider/service/
+    vehicle, plus an async make_booking() helper bound to this graph.
+
+    Usage:  booking = await cancellation_graph.make_booking(status="confirmed")
+    """
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app.models.booking import Booking
+    from app.models.provider import ServiceProvider
+    from app.models.service import Service, ServiceCategory
+    from app.models.user import User
+    from app.models.vehicle import Vehicle
+
+    customer = User(
+        name="Cancel Cust", email="cancelcust@test.com", phone="9700000001",
+        password_hash="x", role="customer", status="active", kyc_status="verified",
+    )
+    admin = User(
+        name="Cancel Admin", email="canceladmin@test.com", phone="9700000002",
+        password_hash="x", role="admin", status="active",
+    )
+    owner = User(
+        name="Cancel Owner", email="cancelowner@test.com", phone="9700000003",
+        password_hash="x", role="provider_owner", status="active",
+    )
+    db.add_all([customer, admin, owner])
+    await db.flush()
+
+    provider = ServiceProvider(
+        user_id=owner.id, business_name="Cancel Garage",
+        address="1 Test Rd", city="Mumbai",
+    )
+    category = ServiceCategory(name="Cancel Category")
+    db.add_all([provider, category])
+    await db.flush()
+
+    owner.provider_id = provider.id  # so _verify_booking_provider passes
+    service = Service(
+        provider_id=provider.id, category_id=category.id, name="Oil Change",
+        price=Decimal("1000.00"), estimated_duration_mins=60,
+    )
+    vehicle = Vehicle(
+        customer_id=customer.id, registration_number="MH01CC0001",
+        make="Maruti", model_name="Swift", year=2021, rc_owner_name="Cancel Cust",
+        verification_source="digilocker", verification_status="verified",
+    )
+    db.add_all([service, vehicle])
+    await db.flush()
+
+    _counter = {"n": 0}
+
+    async def make_booking(status: str = "confirmed", *, scheduled_at=None) -> Booking:
+        _counter["n"] += 1
+        booking = Booking(
+            customer_id=customer.id, provider_id=provider.id, vehicle_id=vehicle.id,
+            service_id=service.id, status=status,
+            scheduled_at=scheduled_at
+            or datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc),
+            booking_fee=Decimal("50.00"), booking_fee_gst_amount=Decimal("9.00"),
+            repair_cost=Decimal("1000.00"), repair_payment_status="pending",
+            idempotency_key=f"cancel-idem-{_counter['n']}", version=1,
+        )
+        db.add(booking)
+        await db.flush()
+        return booking
+
+    return SimpleNamespace(
+        customer=customer, admin=admin, owner=owner,
+        provider=provider, service=service, vehicle=vehicle,
+        make_booking=make_booking,
     )

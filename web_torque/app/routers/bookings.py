@@ -30,8 +30,6 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from zoneinfo import ZoneInfo
-
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,11 +70,15 @@ from app.schemas.booking import (
     UpdatedQuoteRespondDTO,
     UpdatedQuoteResponse,
 )
-from app.services import booking_intake, booking_state_machine, payment_service, slot_service
+from app.services import (
+    booking_intake,
+    booking_state_machine,
+    cancellation_service,
+    payment_service,
+    slot_service,
+)
 
 logger = logging.getLogger(__name__)
-
-IST = ZoneInfo("Asia/Kolkata")
 
 router = APIRouter(tags=["Booking"])
 
@@ -194,24 +196,21 @@ async def cancel_booking(
     booking = await booking_repo.get_or_404(db, booking_id)
 
     if user.role == "admin":
-        # Admin override — note mandatory (handled by state machine)
+        # Admin override — note mandatory (BR-CANCEL-009)
         if not body.reason:
             raise AppException(
                 400,
                 "VALIDATION_ERROR",
                 "Admin override cancellation requires a reason",
             )
-        updated = await booking_state_machine.transition(
-            booking, "cancelled", "admin", user.id, db, note=body.reason
+        updated = await cancellation_service.cancel_with_refund(
+            booking,
+            actor_role="admin",
+            actor_id=user.id,
+            note=body.reason,
+            refund=True,  # BR-CANCEL-009: admin always gets full refund
+            db=db,
         )
-        # BR-CANCEL-009: Admin always gets full refund
-        updated.booking_fee_refunded = True
-        await db.flush()
-
-        # BR-CANCEL-008: Dispatch async refund via Celery
-        from app.jobs.payment_jobs import refund_booking_fee
-
-        refund_booking_fee.delay(booking_id)
 
     elif user.role == "customer":
         await _verify_booking_owner(booking, user)
@@ -225,21 +224,16 @@ async def cancel_booking(
                 f"Cannot cancel booking in {booking.status} status",
             )
 
-        updated = await booking_state_machine.transition(
-            booking, "cancelled", "customer", user.id, db, note=body.reason
+        # BR-CANCEL-001/002: Refund only when cancelling > 2h before the slot
+        refund = cancellation_service.customer_refund_due(booking.scheduled_at)
+        updated = await cancellation_service.cancel_with_refund(
+            booking,
+            actor_role="customer",
+            actor_id=user.id,
+            note=body.reason,
+            refund=refund,
+            db=db,
         )
-
-        # BR-CANCEL-001/002: Refund based on 2-hour threshold
-        now_ist = datetime.now(IST)
-        scheduled_ist = booking.scheduled_at.astimezone(IST)
-        if (scheduled_ist - now_ist).total_seconds() > 7200:  # > 2 hours
-            updated.booking_fee_refunded = True
-            # BR-CANCEL-008: Dispatch async refund via Celery
-            from app.jobs.payment_jobs import refund_booking_fee
-
-            refund_booking_fee.delay(booking_id)
-        # else: ≤ 2 hours, booking fee forfeited (BR-CANCEL-002)
-        await db.flush()
     else:
         raise AppException(403, "FORBIDDEN", "Only customers or admins can cancel")
 
@@ -294,19 +288,16 @@ async def reject_booking(
     booking = await booking_repo.get_or_404(db, booking_id)
     await _verify_booking_provider(booking, user, db)
 
-    updated = await booking_state_machine.transition(
-        booking, "cancelled", user.role, user.id, db, note=body.reason
+    # BR-CANCEL-004: Provider rejects a pending booking → full refund
+    updated = await cancellation_service.cancel_with_refund(
+        booking,
+        actor_role=user.role,
+        actor_id=user.id,
+        note=body.reason,
+        refund=True,
+        db=db,
     )
-    # BR-CANCEL-004: Provider rejects → full refund
-    updated.booking_fee_refunded = True
     updated.cancellation_reason = body.reason
-    await db.flush()
-
-    # BR-CANCEL-008: Dispatch async refund via Celery
-    from app.jobs.payment_jobs import refund_booking_fee
-
-    refund_booking_fee.delay(booking_id)
-
     await db.commit()
     return BookingSummary.model_validate(updated)
 
@@ -788,21 +779,14 @@ async def admin_act_cancellation_request(
 
             # Cancel the booking — full refund (BR-CANCEL-006)
             booking = await booking_repo.get_or_404(db, booking_id)
-            await booking_state_machine.transition(
+            await cancellation_service.cancel_with_refund(
                 booking,
-                "cancelled",
-                "admin",
-                user.id,
-                db,
+                actor_role="admin",
+                actor_id=user.id,
                 note=f"Provider cancellation approved: {body.note}",
+                refund=True,
+                db=db,
             )
-            booking.booking_fee_refunded = True
-            await db.flush()
-
-            # BR-CANCEL-008: Dispatch async refund via Celery
-            from app.jobs.payment_jobs import refund_booking_fee
-
-            refund_booking_fee.delay(booking_id)
 
             # BR-BOOK-006: Strike counted (handled by nightly Celery job)
             log.result = "success"
