@@ -92,4 +92,8 @@ celery_app.conf.beat_schedule = {
         "task": "app.jobs.maintenance_jobs.precompute_maintenance_insights",
         "schedule": crontab(minute=30, hour=22),  # 04:00 IST (daily)
     },
+    "email-maintenance-summaries": {
+        "task": "app.jobs.maintenance_jobs.email_maintenance_summaries",
+        "schedule": crontab(minute=0, hour=3, day_of_week=1),  # Mon 08:30 IST
+    },
 }

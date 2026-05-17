@@ -21,6 +21,7 @@ const NAV_LINKS = [
   { to: '/customer/dashboard', label: 'Dashboard' },
   { to: '/customer/bookings', label: 'Bookings' },
   { to: '/customer/vehicles', label: 'Vehicles' },
+  { to: '/customer/maintenance', label: 'Maintenance' },
   { to: '/customer/search', label: 'Search' },
 ] as const
 
