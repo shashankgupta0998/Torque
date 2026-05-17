@@ -21,9 +21,12 @@ from datetime import datetime, timezone
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from dataclasses import asdict
+
 from app.agent import (
     booking_history_fetcher,
     context_builder,
+    knowledge_citation,
     memory_manager,
     response_parser,
     session_store,
@@ -114,6 +117,11 @@ async def handle_message(
     # ── 6. Get session messages from Redis ───────────────────────────
     session_messages = await session_store.get_messages(session_id)
 
+    # ── 6b. Select trust-tiered knowledge citations (ARCH-026) ───────
+    citations = await knowledge_citation.select_citations(
+        db, make=make, query=message
+    )
+
     # ── 7. Build LLM context ────────────────────────────────────────
     messages = context_builder.build_messages(
         memory_summaries=memories,
@@ -123,6 +131,7 @@ async def handle_message(
         session_messages=session_messages,
         current_message=message,
         vehicle_context=vehicle_context,
+        citations=citations,
     )
 
     # ── 8. Call LLM ─────────────────────────────────────────────────
@@ -160,6 +169,7 @@ async def handle_message(
         "reply": parsed["reply"],
         "card": parsed["card"],
         "quick_replies": parsed["quick_replies"],
+        "citations": [asdict(c) for c in citations],
         "is_streaming": False,
     }
 

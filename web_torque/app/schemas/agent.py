@@ -31,6 +31,16 @@ class AgentMessageDTO(BaseModel):
 # ── Response schemas ─────────────────────────────────────────────────
 
 
+class CitationOut(BaseModel):
+    """A trust-tiered knowledge source backing an agent answer (ARCH-026)."""
+
+    source_name: str
+    trust_tier: str
+    claim_type: str
+    content: str
+    is_marketing: bool
+
+
 class AgentMessageResponse(BaseModel):
     """Response schema for an agent reply."""
 
@@ -38,6 +48,7 @@ class AgentMessageResponse(BaseModel):
     reply: str
     card: dict[str, Any] | None = None
     quick_replies: list[str] | None = None
+    citations: list[CitationOut] = []
     is_streaming: bool = False
 
 
