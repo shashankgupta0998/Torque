@@ -15,6 +15,7 @@ Components:
 import json
 import logging
 
+from app.agent.knowledge_citation import Citation, format_citations_for_prompt
 from app.agent.memory_manager import format_memories_for_prompt
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ Rules:
 - When showing a rich card, follow it with a natural conversational question
 - If asked about bookings, payments, or anything outside your scope, respond:
   "I'm your vehicle maintenance assistant — I can only help with vehicle and maintenance topics. For booking or payment questions, please contact our support team."
+- When the [KNOWLEDGE SOURCES] section is provided, base maintenance facts on it and name the source you relied on. Prefer higher-trust sources. A source tagged "(MARKETING CLAIM)" must be presented as a marketing claim — never asserted as established fact.
 
 Rich Card Types (return as JSON in your response when appropriate):
 1. symptom_card — for symptom diagnosis with urgency levels
@@ -53,6 +55,7 @@ def build_messages(
     session_messages: list[dict],
     current_message: str,
     vehicle_context: str | None = None,
+    citations: list[Citation] | None = None,
 ) -> list[dict]:
     """
     Build the full message list for the LLM API call.
@@ -95,6 +98,12 @@ def build_messages(
     # Vehicle context
     if vehicle_context:
         sections.append(f"\n[CURRENT VEHICLE CONTEXT]\n{vehicle_context}")
+
+    # Trust-tiered knowledge sources (ARCH-026) — ranked highest-trust first
+    sections.append(
+        "\n[KNOWLEDGE SOURCES]\n"
+        + format_citations_for_prompt(citations or [])
+    )
 
     system_content = "\n".join(sections)
 
