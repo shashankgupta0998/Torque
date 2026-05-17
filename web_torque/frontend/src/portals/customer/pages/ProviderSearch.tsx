@@ -19,7 +19,6 @@ import {
   type AISearchResponse,
 } from '@/services/providers'
 import { getVehicles, type Vehicle } from '@/services/customers'
-import { useAuthStore } from '@/stores/authStore'
 
 // AI search sub-components
 import AISearchBar from '../components/discovery/AISearchBar'
@@ -65,7 +64,6 @@ type Phase =
 
 export default function ProviderSearch() {
   const navigate = useNavigate()
-  const user = useAuthStore((s) => s.user)
 
   // ── AI search state ───────────────────────────────────────────────
   const [phase, setPhase] = useState<Phase>('idle')
@@ -76,7 +74,7 @@ export default function ProviderSearch() {
   const [vehicleHint, setVehicleHint] = useState('')
 
   // ── Classic search state (fallback / initial) ─────────────────────
-  const [searchText, setSearchText] = useState('')
+  const [searchText] = useState('')
   const [city, setCity] = useState('')
   const [serviceType, setServiceType] = useState('')
   const [showFilters, setShowFilters] = useState(false)
