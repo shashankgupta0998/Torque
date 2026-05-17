@@ -32,6 +32,7 @@ class VehicleUsage(Base):
     monthly_km_band: Mapped[str] = mapped_column(String(20), nullable=False)
     trip_pattern: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     use_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    calibration_note: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
     profile_source: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="registration"
     )

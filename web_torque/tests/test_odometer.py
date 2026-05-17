@@ -78,3 +78,40 @@ async def test_booking_starts_service_once_a_reading_exists(
     )
     assert resp.status_code == 200
     assert resp.json()["status"] == "in_progress"
+
+
+from datetime import datetime, timedelta, timezone
+
+from app.models.vehicle_usage import OdometerReading, VehicleUsage
+
+
+async def test_recording_a_reading_calibrates_the_monthly_km_band(
+    as_owner, cancellation_graph, db
+):
+    # BR-USAGE-003: with a prior reading 60 days old, a new reading that implies
+    # ~1500 km/month corrects a self-reported "lt_500" band.
+    vehicle = cancellation_graph.vehicle
+    db.add(
+        VehicleUsage(
+            vehicle_id=vehicle.id, terrain_profile="city",
+            monthly_km_band="lt_500", profile_source="registration",
+        )
+    )
+    db.add(
+        OdometerReading(
+            vehicle_id=vehicle.id, reading_km=10000, source="service_visit",
+            recorded_at=datetime.now(timezone.utc) - timedelta(days=60),
+        )
+    )
+    await db.flush()
+
+    booking = await cancellation_graph.make_booking(status="confirmed")
+    resp = await as_owner.post(
+        _ODO.format(id=booking.id), json={"reading_km": 13000}
+    )
+    assert resp.status_code == 201
+
+    usage = await db.get(VehicleUsage, vehicle.id)
+    await db.refresh(usage)
+    assert usage.monthly_km_band != "lt_500"          # band overridden
+    assert usage.calibration_note is not None          # customer informed

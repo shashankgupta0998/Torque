@@ -79,6 +79,7 @@ from app.services import (
     cancellation_service,
     payment_service,
     slot_service,
+    usage_service,
 )
 
 logger = logging.getLogger(__name__)
@@ -725,6 +726,10 @@ async def record_odometer(
         source="service_visit",
         booking_id=booking_id,
     )
+
+    # BR-USAGE-003: recalibrate the monthly-km estimate against the readings
+    await usage_service.calibrate_vehicle(booking.vehicle_id, db)
+
     await db.commit()
     await db.refresh(reading)
 
