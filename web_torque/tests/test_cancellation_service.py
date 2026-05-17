@@ -156,3 +156,52 @@ async def test_admin_reject_cancellation_request_keeps_booking_confirmed(
     assert booking.status == "confirmed"
     assert booking.booking_fee_refunded is False
     mock_refund.delay.assert_not_called()
+
+
+# ─── Direct module-level tests ─────────────────────────────────────────────
+
+from app.services import cancellation_service
+
+
+def test_customer_refund_due_true_beyond_2h():
+    far = datetime.now(timezone.utc) + timedelta(hours=5)
+    assert cancellation_service.customer_refund_due(far) is True
+
+
+def test_customer_refund_due_false_within_2h():
+    soon = datetime.now(timezone.utc) + timedelta(minutes=30)
+    assert cancellation_service.customer_refund_due(soon) is False
+
+
+async def test_cancel_with_refund_dispatches_refund_when_true(
+    cancellation_graph, mock_refund, db
+):
+    booking = await cancellation_graph.make_booking(status="confirmed")
+    updated = await cancellation_service.cancel_with_refund(
+        booking,
+        actor_role="admin",
+        actor_id=cancellation_graph.admin.id,
+        note="Admin override",
+        refund=True,
+        db=db,
+    )
+    assert updated.status == "cancelled"
+    assert updated.booking_fee_refunded is True
+    mock_refund.delay.assert_called_once_with(booking.id)
+
+
+async def test_cancel_with_refund_skips_refund_when_false(
+    cancellation_graph, mock_refund, db
+):
+    booking = await cancellation_graph.make_booking(status="confirmed")
+    updated = await cancellation_service.cancel_with_refund(
+        booking,
+        actor_role="customer",
+        actor_id=cancellation_graph.customer.id,
+        note="Within 2h",
+        refund=False,
+        db=db,
+    )
+    assert updated.status == "cancelled"
+    assert updated.booking_fee_refunded is False
+    mock_refund.delay.assert_not_called()
