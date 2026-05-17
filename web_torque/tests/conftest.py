@@ -103,12 +103,14 @@ def fake_redis(monkeypatch):
     """In-memory async Redis fake, fresh per test.
 
     Patches every module-level `redis_client` reference: the source global in
-    `app.core.redis` (which `get_redis()` returns) and the direct import in
-    `app.dependencies.rate_limit`.
+    `app.core.redis` (which `get_redis()` returns), the direct import in
+    `app.dependencies.rate_limit`, and the direct import in
+    `app.routers.bookings` (which the create_booking handler passes through).
     """
     fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr("app.core.redis.redis_client", fake)
     monkeypatch.setattr("app.dependencies.rate_limit.redis_client", fake)
+    monkeypatch.setattr("app.routers.bookings.redis_client", fake)
     return fake
 
 
