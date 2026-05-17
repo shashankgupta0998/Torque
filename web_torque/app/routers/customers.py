@@ -35,7 +35,9 @@ from app.repositories import (
     insight_repo,
     user_repo,
     vehicle_repo,
+    whatsapp_repo,
 )
+from app.services import whatsapp_service
 from app.schemas.common import PaginatedResponse, PaginationMeta
 from app.schemas.customer import (
     AddressDTO,
@@ -560,6 +562,76 @@ async def get_maintenance_panel(
         )
         for v in vehicles
     ]
+
+
+# ── WhatsApp channel (MOD-027) ───────────────────────────────────────
+
+
+class WhatsAppStatusResponse(BaseModel):
+    """A customer's WhatsApp channel state."""
+
+    opted_in: bool
+    window_open: bool
+
+
+def _whatsapp_status(conversation) -> WhatsAppStatusResponse:
+    from datetime import datetime, timezone
+
+    if conversation is None:
+        return WhatsAppStatusResponse(opted_in=False, window_open=False)
+    return WhatsAppStatusResponse(
+        opted_in=conversation.opted_in,
+        window_open=whatsapp_service.is_window_open(
+            conversation.window_expires_at, datetime.now(timezone.utc)
+        ),
+    )
+
+
+@router.get(
+    "/customers/me/whatsapp",
+    response_model=WhatsAppStatusResponse,
+)
+async def get_whatsapp_status(
+    user: User = Depends(require_kyc_verified),
+    db: AsyncSession = Depends(get_db),
+):
+    """GET /customers/me/whatsapp — the customer's WhatsApp opt-in state."""
+    conversation = await whatsapp_repo.get_by_customer(db, user.id)
+    return _whatsapp_status(conversation)
+
+
+@router.post(
+    "/customers/me/whatsapp/opt-in",
+    response_model=WhatsAppStatusResponse,
+)
+async def whatsapp_opt_in(
+    user: User = Depends(require_kyc_verified),
+    db: AsyncSession = Depends(get_db),
+):
+    """POST /customers/me/whatsapp/opt-in — opt in to the WhatsApp channel.
+
+    No WhatsApp message is ever sent until the customer opts in here (ARCH-024).
+    The customer's account phone number is used as the WhatsApp identity.
+    """
+    conversation = await whatsapp_service.opt_in(db, user.id, user.phone)
+    await db.commit()
+    await db.refresh(conversation)
+    return _whatsapp_status(conversation)
+
+
+@router.post(
+    "/customers/me/whatsapp/opt-out",
+    response_model=WhatsAppStatusResponse,
+)
+async def whatsapp_opt_out(
+    user: User = Depends(require_kyc_verified),
+    db: AsyncSession = Depends(get_db),
+):
+    """POST /customers/me/whatsapp/opt-out — withdraw the WhatsApp opt-in."""
+    await whatsapp_service.opt_out(db, user.id)
+    await db.commit()
+    conversation = await whatsapp_repo.get_by_customer(db, user.id)
+    return _whatsapp_status(conversation)
 
 
 # ── Bookings ─────────────────────────────────────────────────────────

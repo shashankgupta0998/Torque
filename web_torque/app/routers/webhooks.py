@@ -18,14 +18,15 @@ import hmac as hmac_mod
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.database import get_db
 from app.core.errors import AppException
-from app.integrations import razorpay_client
+from app.integrations import razorpay_client, whatsapp
 from app.repositories import payment_repo
-from app.services import kyc_service, payment_service
+from app.services import kyc_service, payment_service, whatsapp_service
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
@@ -200,6 +201,55 @@ async def surepass_driver_aadhaar_callback(
         request_id=request_id,
         db=db,
     )
+
+    await db.commit()
+    return {"success": True}
+
+
+# ── WhatsApp Cloud API webhook (MOD-027, ARCH-024) ───────────────────
+
+
+@router.get("/whatsapp")
+async def whatsapp_verify(request: Request) -> PlainTextResponse:
+    """GET /webhooks/whatsapp — Meta's webhook verification handshake.
+
+    Meta calls this once at subscription time with hub.mode/verify_token/
+    challenge; we echo the challenge back only when the token matches.
+    """
+    params = request.query_params
+    if (
+        params.get("hub.mode") == "subscribe"
+        and params.get("hub.verify_token") == settings.WHATSAPP_VERIFY_TOKEN
+    ):
+        return PlainTextResponse(content=params.get("hub.challenge", ""))
+    raise AppException(403, "FORBIDDEN", "WhatsApp webhook verification failed")
+
+
+@router.post("/whatsapp")
+async def whatsapp_inbound(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """POST /webhooks/whatsapp — inbound WhatsApp messages.
+
+    ARCH-024: the Meta X-Hub-Signature-256 HMAC is verified BEFORE any
+    processing. Each inbound customer message refreshes that conversation's
+    24-hour customer-service window.
+    """
+    raw_body = await request.body()
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    if not whatsapp.verify_signature(
+        raw_body, signature, settings.WHATSAPP_APP_SECRET
+    ):
+        raise AppException(400, "VALIDATION_ERROR", "Invalid webhook signature")
+
+    payload = await request.json()
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            for message in change.get("value", {}).get("messages", []):
+                wa_phone = message.get("from")
+                if wa_phone:
+                    await whatsapp_service.record_inbound(db, wa_phone)
 
     await db.commit()
     return {"success": True}
