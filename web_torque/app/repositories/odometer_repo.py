@@ -49,3 +49,18 @@ async def add_reading(
     db.add(reading)
     await db.flush()
     return reading
+
+
+async def list_service_visit_readings(
+    db: AsyncSession, vehicle_id: int
+) -> list[OdometerReading]:
+    """All `service_visit` readings for a vehicle, oldest first."""
+    result = await db.execute(
+        select(OdometerReading)
+        .where(
+            OdometerReading.vehicle_id == vehicle_id,
+            OdometerReading.source == "service_visit",
+        )
+        .order_by(OdometerReading.recorded_at.asc())
+    )
+    return list(result.scalars().all())
