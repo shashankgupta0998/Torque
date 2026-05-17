@@ -80,3 +80,27 @@ async def classify(
             return guess  # type: ignore[return-value]
 
     return DEFAULT_SPECIALIST
+
+
+async def dispatch(
+    text: str,
+    registry: dict[str, Callable[[str], Awaitable[object]]],
+    *,
+    cheap_classifier: Callable[[str], Awaitable[str | None]] | None = None,
+) -> object:
+    """Route an interaction to exactly ONE specialist handler; return its result.
+
+    `registry` maps specialist name → an async handler. It must contain the
+    default specialist (chatbot). If the classified specialist has no handler
+    registered yet — initially only the chatbot is wired — the interaction
+    falls back to the chatbot handler. The orchestrator dispatches exactly
+    once; specialists never call each other (ARCH-022).
+    """
+    specialist = await classify(text, cheap_classifier=cheap_classifier)
+    handler = registry.get(specialist) or registry.get(DEFAULT_SPECIALIST)
+    if handler is None:
+        raise ValueError(
+            f"orchestrator registry must contain the default specialist "
+            f"{DEFAULT_SPECIALIST!r}"
+        )
+    return await handler(text)
