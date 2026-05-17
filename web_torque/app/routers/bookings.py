@@ -71,6 +71,7 @@ from app.schemas.booking import (
     UpdatedQuoteResponse,
 )
 from app.services import (
+    admin_audit,
     booking_intake,
     booking_state_machine,
     cancellation_service,
@@ -753,23 +754,16 @@ async def admin_act_cancellation_request(
             409, "CONFLICT", f"Cancellation request already {cr.status}"
         )
 
-    # BR-SEC-005: Log admin action before executing
-    from app.models.admin import AdminLog
+    now = datetime.now(timezone.utc)
 
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action=f"cancellation_request_{body.action}",
         entity_type="cancellation_request",
         entity_id=cr.id,
         note=body.note,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    now = datetime.now(timezone.utc)
-
-    try:
+    ):
         if body.action == "approve":
             cr.status = "approved"
             cr.admin_note = body.note
@@ -789,19 +783,11 @@ async def admin_act_cancellation_request(
             )
 
             # BR-BOOK-006: Strike counted (handled by nightly Celery job)
-            log.result = "success"
 
         else:  # reject
             cr.status = "rejected"
             cr.admin_note = body.note
             cr.reviewed_by = user.id
             cr.reviewed_at = now
-            log.result = "success"
 
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
-
-    await db.commit()
     return CancellationRequestResponse.model_validate(cr)

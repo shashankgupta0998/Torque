@@ -26,8 +26,8 @@ from app.core.database import get_db
 from app.core.errors import AppException
 from app.core.security import hash_password
 from app.dependencies.auth import get_current_user, require_role
-from app.models.admin import AdminLog
 from app.models.user import User
+from app.services import admin_audit
 from app.repositories import admin_repo, booking_repo, provider_repo
 from app.repositories import dispute_repo
 from app.repositories import monthly_invoice_repo
@@ -126,31 +126,19 @@ async def settle_monthly_invoice(
     if invoice.status == "settled":
         raise AppException(409, "CONFLICT", "Invoice is already settled")
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="monthly_invoice_settle",
         entity_type="monthly_invoice",
         entity_id=invoice_id,
         note=body.note,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         # Settle the invoice
         invoice = await monthly_invoice_repo.settle(db, invoice, user.id)
 
         # BR-PAY-009: Reinstate provider invoice_status
         await provider_repo.reinstate_invoice_status(db, invoice.provider_id)
-
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return MonthlyInvoiceResponse.model_validate(invoice)
 
@@ -174,28 +162,17 @@ async def extend_invoice_grace(
     if invoice.status == "settled":
         raise AppException(409, "CONFLICT", "Cannot extend grace on a settled invoice")
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="monthly_invoice_extend_grace",
         entity_type="monthly_invoice",
         entity_id=invoice_id,
         note=body.note,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         invoice = await monthly_invoice_repo.extend_grace(
             db, invoice, body.new_due_date
         )
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return MonthlyInvoiceResponse.model_validate(invoice)
 
@@ -224,18 +201,6 @@ async def replace_provider_slabs(
     # Verify provider exists
     await provider_repo.get_or_404(db, provider_id)
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
-        admin_id=user.id,
-        action="replace_provider_slabs",
-        entity_type="service_provider",
-        entity_id=provider_id,
-        note=f"Replacing slab structure with {len(body.slabs)} slabs",
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
     # Convert ProviderSlabDTO entries to the format expected by provider_repo
     slab_dicts = [
         {
@@ -246,14 +211,15 @@ async def replace_provider_slabs(
         for entry in body.slabs
     ]
 
-    try:
+    async with admin_audit.admin_action(
+        db,
+        admin_id=user.id,
+        action="replace_provider_slabs",
+        entity_type="service_provider",
+        entity_id=provider_id,
+        note=f"Replacing slab structure with {len(body.slabs)} slabs",
+    ) as log:
         new_slabs = await provider_repo.replace_slabs(db, provider_id, slab_dicts)
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return [
         {
@@ -378,20 +344,15 @@ async def update_dispute(
     if dispute.status == "resolved":
         raise AppException(409, "CONFLICT", "Dispute is already resolved")
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="dispute_status_update",
         entity_type="dispute",
         entity_id=dispute_id,
         note=f"Status change to {body.status}"
              + (f": {body.resolution}" if body.resolution else ""),
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         dispute = await dispute_repo.update_status(
             db,
             dispute,
@@ -399,12 +360,6 @@ async def update_dispute(
             resolution=body.resolution,
             resolved_by=user.id if body.status == "resolved" else None,
         )
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return DisputeResponse.model_validate(dispute)
 
@@ -472,19 +427,14 @@ async def create_provider(
     if existing:
         raise AppException(409, "CONFLICT", "A user with this email already exists")
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="provider_create",
         entity_type="service_provider",
         entity_id=0,  # will be updated after creation
         note=f"Creating provider: {body.business_name} in {body.city}",
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         # Generate temporary password
         temp_password = secrets.token_urlsafe(12)
 
@@ -515,12 +465,6 @@ async def create_provider(
 
         # Update the log entity_id now that we have the provider
         log.entity_id = provider.id
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return ProviderListResponse.model_validate(provider)
 
@@ -592,29 +536,17 @@ async def edit_provider(
     """
     provider = await provider_repo.get_or_404(db, provider_id)
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="provider_update",
         entity_type="service_provider",
         entity_id=provider_id,
         note=body.note,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         # Build kwargs from body, excluding None values and the note field
         update_fields = body.model_dump(exclude={"note"}, exclude_none=True)
         provider = await provider_repo.update_profile(db, provider, **update_fields)
-
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return ProviderListResponse.model_validate(provider)
 
@@ -694,29 +626,18 @@ async def override_booking_status(
             409, "CONFLICT", f"Booking is already {booking.status}; cannot override"
         )
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="booking_status_override",
         entity_type="booking",
         entity_id=booking_id,
         note=f"{booking.status} -> {body.status}: {body.note}",
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         # Use the booking state machine (ARCH-014, ARCH-013)
         updated = await transition(
             booking, body.status, "admin", user.id, db, note=body.note
         )
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return AdminBookingResponse.model_validate(updated)
 
@@ -761,19 +682,14 @@ async def upsert_config(
     existing = await admin_repo.get_by_key(db, body.key)
     old_value = existing.value if existing else "<new_key>"
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="config_upsert",
         entity_type="platform_config",
         entity_id=existing.id if existing else 0,
         note=f"key={body.key} old={old_value} new={body.value} | {body.note}",
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         config = await admin_repo.upsert_config(
             db, key=body.key, value=body.value, admin_id=user.id
         )
@@ -781,13 +697,6 @@ async def upsert_config(
         # Update log entity_id if it was a new key
         if log.entity_id == 0:
             log.entity_id = config.id
-
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return PlatformConfigResponse.model_validate(config)
 
@@ -899,26 +808,15 @@ async def resolve_reconciliation_alert(
     if alert.status == "resolved":
         raise AppException(409, "CONFLICT", "Alert is already resolved")
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="reconciliation_resolve",
         entity_type="reconciliation_alert",
         entity_id=alert_id,
         note=body.note,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         alert = await admin_repo.resolve_alert(db, alert, body.note)
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return ReconciliationAlertResponse.model_validate(alert)
 
@@ -1040,19 +938,15 @@ async def action_scrape_queue_item(
     if item.status != "pending":
         raise AppException(409, "CONFLICT", f"Queue item is already {item.status}")
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    doc = None
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action=f"scrape_queue_{body.action}",
         entity_type="scrape_approval_queue",
         entity_id=queue_id,
         note=body.admin_notes or f"Action: {body.action}",
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         if body.action == "approve":
             doc = await merge_approved_item(
                 db,
@@ -1060,15 +954,6 @@ async def action_scrape_queue_item(
                 admin_id=user.id,
                 edited_data=body.edited_data,
             )
-            log.result = "success"
-            await db.commit()
-            await db.refresh(doc)
-            return {
-                "success": True,
-                "action": "approved",
-                "vehicle_document_id": doc.id,
-                "version": doc.version,
-            }
         else:  # reject
             await reject_item(
                 db,
@@ -1076,13 +961,16 @@ async def action_scrape_queue_item(
                 admin_id=user.id,
                 admin_notes=body.admin_notes,
             )
-            log.result = "success"
-            await db.commit()
-            return {"success": True, "action": "rejected"}
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
+
+    if doc is not None:
+        await db.refresh(doc)
+        return {
+            "success": True,
+            "action": "approved",
+            "vehicle_document_id": doc.id,
+            "version": doc.version,
+        }
+    return {"success": True, "action": "rejected"}
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1153,19 +1041,14 @@ async def create_vehicle_document(
             + (f" {body.year}" if body.year else ""),
         )
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="vehicle_document_create",
         entity_type="vehicle_document",
         entity_id=0,
         note=f"Creating doc for {body.make} {body.model} {body.year or 'general'}",
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         doc_type = "type_b" if body.year is None else "type_a"
         doc = VehicleDocument(
             make=body.make,
@@ -1181,12 +1064,6 @@ async def create_vehicle_document(
         await db.refresh(doc)
 
         log.entity_id = doc.id
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return VehicleDocumentResponse.model_validate(doc).model_dump()
 
@@ -1213,19 +1090,14 @@ async def update_vehicle_document(
     if doc is None:
         raise AppException(404, "NOT_FOUND", f"Vehicle document #{doc_id} not found")
 
-    # BR-SEC-005: Log-before-act
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="vehicle_document_update",
         entity_type="vehicle_document",
         entity_id=doc_id,
         note=f"Updating {doc.make} {doc.model} {doc.year or 'general'}",
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ) as log:
         if body.content is not None:
             doc.content = body.content
             doc.version = doc.version + 1
@@ -1234,13 +1106,6 @@ async def update_vehicle_document(
 
         await db.flush()
         await db.refresh(doc)
-
-        log.result = "success"
-        await db.commit()
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
     return VehicleDocumentResponse.model_validate(doc).model_dump()
 
