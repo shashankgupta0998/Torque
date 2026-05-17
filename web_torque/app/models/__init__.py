@@ -54,3 +54,4 @@ from app.models.maintenance import (  # noqa: F401
     MaintenanceRule,
     MaintenanceSchedule,
 )
+from app.models.whatsapp import WhatsAppConversation  # noqa: F401

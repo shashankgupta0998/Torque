@@ -92,6 +92,16 @@ class Settings(BaseSettings):
     AI_PROMPT_CACHE_ENABLED: bool = True     # cache system-prompt blocks on LLM calls
     AI_SEMANTIC_CACHE_TTL: int = 86400       # answer-cache entry lifetime (seconds)
 
+    # ── WhatsApp Cloud API (MOD-027, SPECS §19.5) ─────────────────────
+    # HITL: real values come from Meta business verification. Empty
+    # ACCESS_TOKEN → dev mode (the integration returns mock sends).
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_ACCESS_TOKEN: str = ""
+    WHATSAPP_APP_SECRET: str = ""          # inbound webhook signature key
+    WHATSAPP_VERIFY_TOKEN: str = ""        # GET verification handshake token
+    WHATSAPP_GRAPH_URL: str = "https://graph.facebook.com/v21.0"
+    WHATSAPP_TEMPLATE_NAME: str = "maintenance_update"  # approved fallback template
+
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8"}
 
 
