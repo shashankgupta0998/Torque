@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     AI_MODEL_TIER_MID: str = ""       # standard chatbot answers
     AI_MODEL_TIER_FRONTIER: str = ""  # complex maintenance explanation, review synthesis
 
+    # ── AI Platform — cost guardrails (MOD-030, SPECS §19.8) ──────────
+    AI_MONTHLY_SPEND_CAP_USD: float = 100.0  # monthly hard cap; 0 = degrade everything
+    AI_PROMPT_CACHE_ENABLED: bool = True     # cache system-prompt blocks on LLM calls
+    AI_SEMANTIC_CACHE_TTL: int = 86400       # answer-cache entry lifetime (seconds)
+
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8"}
 
 
