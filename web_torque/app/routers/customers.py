@@ -402,6 +402,7 @@ class VehicleUsageResponse(BaseModel):
     monthly_km_band: str
     profile_source: str
     profile_updated_at: datetime
+    calibration_note: str | None = None
 
 
 async def _owned_vehicle_or_404(
@@ -441,6 +442,9 @@ async def set_vehicle_usage(
     else:
         usage.terrain_profile = body.terrain_profile
         usage.monthly_km_band = body.monthly_km_band
+        # the customer re-set their profile by hand — clear any stale
+        # calibration note from a prior odometer correction
+        usage.calibration_note = None
     await db.commit()
     await db.refresh(usage)
 
@@ -450,6 +454,7 @@ async def set_vehicle_usage(
         monthly_km_band=usage.monthly_km_band,
         profile_source=usage.profile_source,
         profile_updated_at=usage.profile_updated_at,
+        calibration_note=usage.calibration_note,
     )
 
 
@@ -475,6 +480,7 @@ async def get_vehicle_usage(
         monthly_km_band=usage.monthly_km_band,
         profile_source=usage.profile_source,
         profile_updated_at=usage.profile_updated_at,
+        calibration_note=usage.calibration_note,
     )
 
 
