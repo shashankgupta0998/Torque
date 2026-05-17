@@ -44,7 +44,7 @@ from app.schemas.kyc import (
     VehicleResponse,
     VehicleVerifyDTO,
 )
-from app.services import kyc_service
+from app.services import admin_audit, kyc_service
 
 router = APIRouter(tags=["KYC"])
 
@@ -499,29 +499,16 @@ async def admin_flag_customer_kyc(
     if target_user is None:
         raise AppException(404, "NOT_FOUND", "Customer not found")
 
-    # BR-SEC-005: Log admin action before executing
-    from app.models.admin import AdminLog
-
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action=f"customer_kyc_{body.action}",
         entity_type="customer_kyc",
         entity_id=customer_id,
         note=body.note,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ):
         await kyc_repo.flag_customer_kyc(db, customer_id, body.action)
-        log.result = "success"
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
-    await db.commit()
     return {"success": True}
 
 
@@ -557,29 +544,16 @@ async def admin_clear_driver_kyc(
     BR-DKYC-013: Sets overall_status = 'cleared' (validates all 3 steps).
     BR-SEC-005: AdminLog written (log-before-act).
     """
-    # BR-SEC-005: Log admin action before executing
-    from app.models.admin import AdminLog
-
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="driver_kyc_clear",
         entity_type="driver_kyc",
         entity_id=driver_id,
         note=body.note,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ):
         await kyc_repo.admin_clear_driver(db, driver_id, user.id)
-        log.result = "success"
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
-    await db.commit()
     return {"success": True}
 
 
@@ -597,27 +571,14 @@ async def admin_reject_driver_kyc(
     BR-DKYC-015: Mandatory reason. Sets overall_status = 'rejected'.
     BR-SEC-005: AdminLog written (log-before-act).
     """
-    # BR-SEC-005: Log admin action before executing
-    from app.models.admin import AdminLog
-
-    log = AdminLog(
+    async with admin_audit.admin_action(
+        db,
         admin_id=user.id,
         action="driver_kyc_reject",
         entity_type="driver_kyc",
         entity_id=driver_id,
         note=body.reason,
-        result="pending",
-    )
-    db.add(log)
-    await db.flush()
-
-    try:
+    ):
         await kyc_repo.admin_reject_driver(db, driver_id, body.reason)
-        log.result = "success"
-    except Exception:
-        log.result = "failed"
-        await db.commit()
-        raise
 
-    await db.commit()
     return {"success": True}
