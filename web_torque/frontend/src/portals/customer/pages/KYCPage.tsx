@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ShieldCheck, Car, Loader2 } from 'lucide-react'
-import { Button, Card, Input } from '@/design-system'
+import { Button, Card, Input, Select } from '@/design-system'
 import { initiateAadhaarKYC, verifyAadhaarOTP } from '@/services/kyc'
 import { addVehicle } from '@/services/customers'
 import { useKYCStatus } from '@/hooks/useKYCStatus'
@@ -37,7 +37,23 @@ const vehicleSchema = z.object({
   year: z
     .string()
     .regex(/^\d{4}$/, 'Enter a valid year'),
+  terrain_profile: z.enum(['city', 'highway', 'mixed', 'rough']),
+  monthly_km_band: z.enum(['lt_500', '500_1500', '1500_3000', 'gt_3000']),
 })
+
+const TERRAIN_OPTIONS = [
+  { value: 'city', label: 'Mostly city' },
+  { value: 'highway', label: 'Mostly highway' },
+  { value: 'mixed', label: 'Mixed city + highway' },
+  { value: 'rough', label: 'Rough / unpaved roads' },
+]
+
+const KM_BAND_OPTIONS = [
+  { value: 'lt_500', label: 'Under 500 km / month' },
+  { value: '500_1500', label: '500–1,500 km / month' },
+  { value: '1500_3000', label: '1,500–3,000 km / month' },
+  { value: 'gt_3000', label: 'Over 3,000 km / month' },
+]
 
 type AadhaarFormData = z.infer<typeof aadhaarSchema>
 type OTPFormData = z.infer<typeof otpSchema>
@@ -121,11 +137,20 @@ export default function KYCPage() {
   })
 
   // ---- Step 2: Add Vehicle ----
-  const vehicleForm = useForm<VehicleFormData>()
+  const vehicleForm = useForm<VehicleFormData>({
+    defaultValues: {
+      terrain_profile: 'mixed',
+      monthly_km_band: '500_1500',
+    },
+  })
 
   const vehicleMutation = useMutation({
     mutationFn: (data: VehicleFormData) =>
-      addVehicle({ registration_number: data.registration_number }),
+      addVehicle({
+        registration_number: data.registration_number,
+        terrain_profile: data.terrain_profile,
+        monthly_km_band: data.monthly_km_band,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] })
       navigate('/customer/dashboard', { replace: true })
@@ -307,6 +332,16 @@ export default function KYCPage() {
                   message: 'Enter a valid year',
                 },
               })}
+            />
+            <Select
+              label="Primary terrain"
+              options={TERRAIN_OPTIONS}
+              {...vehicleForm.register('terrain_profile')}
+            />
+            <Select
+              label="Monthly distance"
+              options={KM_BAND_OPTIONS}
+              {...vehicleForm.register('monthly_km_band')}
             />
 
             {vehicleMutation.error && (
