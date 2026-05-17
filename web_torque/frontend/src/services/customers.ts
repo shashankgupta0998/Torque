@@ -24,6 +24,10 @@ export type FuelType = "petrol" | "diesel" | "cng" | "electric" | "hybrid";
 
 export type VehicleType = "car" | "two_wheeler";
 
+export type TerrainProfile = "city" | "highway" | "mixed" | "rough";
+
+export type MonthlyKmBand = "lt_500" | "500_1500" | "1500_3000" | "gt_3000";
+
 export interface Vehicle {
   id: number;
   customer_id: number;
@@ -33,6 +37,8 @@ export interface Vehicle {
   year: number;
   fuel_type: FuelType;
   vehicle_type: VehicleType;
+  terrain_profile: TerrainProfile | null;
+  monthly_km_band: MonthlyKmBand | null;
   rc_expiry_date: string | null;
   verification_source: "digilocker" | "manual";
   verification_status: "pending" | "verified" | "failed";
@@ -42,6 +48,8 @@ export interface Vehicle {
 
 export interface AddVehicleDTO {
   registration_number: string;
+  terrain_profile: TerrainProfile;
+  monthly_km_band: MonthlyKmBand;
 }
 
 // ---------------------------------------------------------------------------

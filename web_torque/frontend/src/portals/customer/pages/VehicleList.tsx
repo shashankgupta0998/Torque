@@ -13,7 +13,13 @@ import {
   EmptyState,
   Badge,
 } from '@/design-system'
-import { getVehicles, addVehicle, deleteVehicle, type Vehicle } from '@/services/customers'
+import {
+  getVehicles,
+  addVehicle,
+  deleteVehicle,
+  type Vehicle,
+  type AddVehicleDTO,
+} from '@/services/customers'
 
 interface AddVehicleForm {
   registration_number: string
@@ -22,6 +28,8 @@ interface AddVehicleForm {
   year: string
   fuel_type: string
   vehicle_type: string
+  terrain_profile: string
+  monthly_km_band: string
 }
 
 const FUEL_OPTIONS = [
@@ -37,6 +45,25 @@ const VEHICLE_TYPE_OPTIONS = [
   { value: 'two_wheeler', label: '2-Wheeler (Bike/Scooter)' },
 ]
 
+const TERRAIN_OPTIONS = [
+  { value: 'city', label: 'Mostly city' },
+  { value: 'highway', label: 'Mostly highway' },
+  { value: 'mixed', label: 'Mixed city + highway' },
+  { value: 'rough', label: 'Rough / unpaved roads' },
+]
+
+const KM_BAND_OPTIONS = [
+  { value: 'lt_500', label: 'Under 500 km / month' },
+  { value: '500_1500', label: '500–1,500 km / month' },
+  { value: '1500_3000', label: '1,500–3,000 km / month' },
+  { value: 'gt_3000', label: 'Over 3,000 km / month' },
+]
+
+const labelFor = (
+  options: { value: string; label: string }[],
+  value: string | null,
+): string | null => options.find((o) => o.value === value)?.label ?? null
+
 export default function VehicleList() {
   const queryClient = useQueryClient()
   const [showAddModal, setShowAddModal] = useState(false)
@@ -51,12 +78,18 @@ export default function VehicleList() {
     defaultValues: {
       fuel_type: 'petrol',
       vehicle_type: 'car',
+      terrain_profile: 'mixed',
+      monthly_km_band: '500_1500',
     },
   })
 
   const addMutation = useMutation({
     mutationFn: (data: AddVehicleForm) =>
-      addVehicle({ registration_number: data.registration_number }),
+      addVehicle({
+        registration_number: data.registration_number,
+        terrain_profile: data.terrain_profile as AddVehicleDTO['terrain_profile'],
+        monthly_km_band: data.monthly_km_band as AddVehicleDTO['monthly_km_band'],
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] })
       setShowAddModal(false)
@@ -147,6 +180,14 @@ export default function VehicleList() {
                 <Fuel className="h-3.5 w-3.5" />
                 <span className="capitalize">{vehicle.fuel_type}</span>
               </div>
+
+              {vehicle.terrain_profile && (
+                <div className="text-xs text-content-secondary">
+                  {labelFor(TERRAIN_OPTIONS, vehicle.terrain_profile)}
+                  {' · '}
+                  {labelFor(KM_BAND_OPTIONS, vehicle.monthly_km_band)}
+                </div>
+              )}
             </Card>
           ))}
         </div>
@@ -207,6 +248,16 @@ export default function VehicleList() {
             label="Vehicle Type"
             options={VEHICLE_TYPE_OPTIONS}
             {...addForm.register('vehicle_type')}
+          />
+          <Select
+            label="Primary terrain"
+            options={TERRAIN_OPTIONS}
+            {...addForm.register('terrain_profile')}
+          />
+          <Select
+            label="Monthly distance"
+            options={KM_BAND_OPTIONS}
+            {...addForm.register('monthly_km_band')}
           />
 
           {addMutation.error && (
