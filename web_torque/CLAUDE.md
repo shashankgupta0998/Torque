@@ -2323,6 +2323,7 @@ require_pricing_mgr     # role = provider_pricing_manager OR provider_owner
 require_ops_manager     # role = provider_operations_manager OR provider_owner
 require_driver          # role = driver
 require_admin           # role = admin
+require_expert          # role = expert (independent expert — MOD-029, no servicing income)
 require_kyc_verified    # require_customer + kyc_status = verified
 require_driver_kyc_cleared  # require_driver + driver_kyc.overall_status = cleared
 ```

@@ -87,6 +87,10 @@ def require_role(*allowed_roles: str):
     return _check
 
 
+# MOD-029: the independent expert role (SPECS §19.7, ARCH-027)
+require_expert = require_role("expert")
+
+
 # ── Password-change gate (BR-AUTH-007) ────────────────────────────────
 
 
