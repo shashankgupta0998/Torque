@@ -68,3 +68,43 @@ async def test_aadhaar_callback_never_stores_full_number(db):
     for row in rows:
         for value in row:
             assert "123412341234" not in str(value), "full Aadhaar leaked into the DB"
+
+
+async def test_aadhaar_callback_is_idempotent(db):
+    customer = await _make_customer(db, email="idem@test.com")
+
+    # First call creates the KYC row
+    await kyc_service.process_aadhaar_callback(
+        customer_id=customer.id, aadhaar_data=_AADHAAR_DATA, request_id="r1", db=db
+    )
+    # Second call with the same customer must NOT create a duplicate
+    await kyc_service.process_aadhaar_callback(
+        customer_id=customer.id, aadhaar_data=_AADHAAR_DATA, request_id="r2", db=db
+    )
+
+    count = (await db.execute(
+        text("SELECT COUNT(*) FROM customer_kyc WHERE customer_id = :cid"),
+        {"cid": customer.id},
+    )).scalar()
+    assert count == 1
+
+
+async def test_aadhaar_callback_duplicate_aadhaar_fails_kyc(db):
+    first = await _make_customer(db, email="first@test.com")
+    second = await _make_customer(db, email="second@test.com")
+
+    # First customer verifies with this Aadhaar
+    await kyc_service.process_aadhaar_callback(
+        customer_id=first.id, aadhaar_data=_AADHAAR_DATA, request_id="r1", db=db
+    )
+    # Second customer presents the SAME Aadhaar number
+    await kyc_service.process_aadhaar_callback(
+        customer_id=second.id, aadhaar_data=_AADHAAR_DATA, request_id="r2", db=db
+    )
+
+    # Second customer must NOT get a KYC row; their kyc_status becomes 'failed'
+    second_kyc = await kyc_repo.get_customer_kyc(db, second.id)
+    assert second_kyc is None
+    refreshed = await db.get(User, second.id)
+    await db.refresh(refreshed)
+    assert refreshed.kyc_status == "failed"
