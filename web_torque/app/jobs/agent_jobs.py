@@ -65,17 +65,12 @@ async def _async_summarise(session_id: str, customer_id: int) -> dict:
     """Async implementation of session summarisation."""
     from sqlalchemy import select
 
-    from app.core.database import async_engine
+    from app.core.database import async_session_factory
     from app.config import settings
     from app.models.chat import ChatSession, CustomerMemory
     from app.agent.memory_manager import save_memory
 
-    from sqlalchemy.ext.asyncio import AsyncSession as _AsyncSession
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
-    async_session = async_sessionmaker(async_engine, class_=_AsyncSession)
-
-    async with async_session() as db:
+    async with async_session_factory() as db:
         # 1. Load session
         result = await db.execute(
             select(ChatSession).where(ChatSession.id == session_id)
