@@ -66,3 +66,30 @@ async def test_transition_from_terminal_status_is_rejected(db, booking_factory):
             booking, "in_progress", "provider_owner", actor_id=None, db=db
         )
     assert exc.value.status_code == 409
+
+
+async def test_stale_version_raises_booking_modified(db, booking_factory):
+    # The in-memory instance still claims version 1, but another request has
+    # already advanced the DB row to version 2. The optimistic-locked
+    # UPDATE ... WHERE version = 1 matches zero rows -> BOOKING_MODIFIED.
+    from sqlalchemy import text as _sa_text
+
+    booking = await booking_factory(status="pending", version=1)
+    booking_id = booking.id
+
+    # Detach the instance so its attributes are never autoflushed back over the
+    # row, then simulate a concurrent request advancing the row to version 2.
+    db.expunge(booking)
+    await db.execute(
+        _sa_text("UPDATE bookings SET version = 2 WHERE id = :id"),
+        {"id": booking_id},
+    )
+
+    assert booking.version == 1  # in-memory instance is stale
+
+    with pytest.raises(AppException) as exc:
+        await booking_state_machine.transition(
+            booking, "confirmed", "provider_owner", actor_id=None, db=db
+        )
+    assert exc.value.status_code == 409
+    assert exc.value.code == "BOOKING_MODIFIED"
