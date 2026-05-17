@@ -7,7 +7,7 @@ use_type are enriched later by the buddy agent (MOD-028).
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,4 +52,37 @@ class VehicleUsage(Base):
         CheckConstraint(
             f"profile_source IN {_SOURCE}", name="ck_vehicle_usage_source"
         ),
+    )
+
+
+class OdometerReading(Base):
+    """Append-only odometer reading (SPECS §19.2, BR-USAGE-002).
+
+    One row per capture — never updated or deleted. `source = service_visit`
+    for provider intake readings; other sources are written by later modules.
+    """
+
+    __tablename__ = "odometer_readings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vehicle_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("vehicles.id", ondelete="CASCADE"), nullable=False
+    )
+    reading_km: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    booking_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("bookings.id", ondelete="SET NULL"), nullable=True
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('service_visit','self_report','buddy_agent')",
+            name="ck_odometer_readings_source",
+        ),
+        CheckConstraint("reading_km >= 0", name="ck_odometer_readings_km"),
+        Index("idx_odometer_readings_vehicle", "vehicle_id"),
+        Index("idx_odometer_readings_booking", "booking_id"),
     )
