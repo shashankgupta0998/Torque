@@ -87,4 +87,9 @@ celery_app.conf.beat_schedule = {
         "task": "app.jobs.scrape_jobs.scrape_vehicle_documents",
         "schedule": crontab(minute=30, hour=18, day_of_week=0),  # Monday 00:00 IST (Sunday 18:30 UTC)
     },
+    # ── Proactive Maintenance Companion (MOD-026) ────────────
+    "precompute-maintenance-insights": {
+        "task": "app.jobs.maintenance_jobs.precompute_maintenance_insights",
+        "schedule": crontab(minute=30, hour=22),  # 04:00 IST (daily)
+    },
 }

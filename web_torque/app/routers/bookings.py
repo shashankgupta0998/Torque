@@ -733,6 +733,15 @@ async def record_odometer(
     await db.commit()
     await db.refresh(reading)
 
+    # MOD-026: a new odometer reading changes the vehicle's maintenance picture
+    # — regenerate its precomputed insights off-request (ARCH-021).
+    try:
+        from app.jobs.maintenance_jobs import regenerate_vehicle_insights
+
+        regenerate_vehicle_insights.delay(booking.vehicle_id)
+    except Exception as exc:  # a broker hiccup must not fail the request
+        logger.warning("Failed to trigger insight regeneration: %s", exc)
+
     return OdometerReadingResponse(
         id=reading.id,
         vehicle_id=reading.vehicle_id,
