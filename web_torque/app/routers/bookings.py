@@ -31,6 +31,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -50,6 +51,7 @@ from app.repositories import (
     booking_repo,
     config_repo,
     invoice_repo,
+    odometer_repo,
     provider_repo,
     updated_quote_repo,
 )
@@ -323,6 +325,16 @@ async def update_booking_status(
     """
     booking = await booking_repo.get_or_404(db, booking_id)
     await _verify_booking_provider(booking, user, db)
+
+    # BR-USAGE-002: a booking cannot start service without an intake odometer reading
+    if body.status == "in_progress" and not await odometer_repo.exists_for_booking(
+        db, booking_id
+    ):
+        raise AppException(
+            422,
+            "UNPROCESSABLE",
+            "Record the vehicle's odometer reading before starting service",
+        )
 
     updated = await booking_state_machine.transition(
         booking, body.status, user.role, user.id, db
@@ -656,6 +668,74 @@ async def generate_invoice(
     await db.commit()
 
     return InvoiceResponse.model_validate(invoice)
+
+
+# ── POST /provider/bookings/{id}/odometer ───────────────────────────
+
+
+class OdometerReadingDTO(BaseModel):
+    """Request for POST /provider/bookings/{id}/odometer."""
+
+    reading_km: int = Field(..., ge=0)
+
+
+class OdometerReadingResponse(BaseModel):
+    """A recorded odometer reading."""
+
+    id: int
+    vehicle_id: int
+    reading_km: int
+    source: str
+    booking_id: int | None
+    recorded_at: datetime
+
+
+@router.post(
+    "/provider/bookings/{booking_id}/odometer",
+    response_model=OdometerReadingResponse,
+    status_code=201,
+)
+async def record_odometer(
+    booking_id: int,
+    body: OdometerReadingDTO,
+    user: User = Depends(require_role("provider_operations_manager", "provider_owner")),
+    db: AsyncSession = Depends(get_db),
+):
+    """POST /provider/bookings/{id}/odometer — record the intake odometer reading.
+
+    BR-USAGE-002: captured at booking intake. AC-USAGE-002: a reading lower
+    than the vehicle's latest reading is rejected.
+    """
+    booking = await booking_repo.get_or_404(db, booking_id)
+    await _verify_booking_provider(booking, user, db)
+
+    latest = await odometer_repo.latest_reading_km(db, booking.vehicle_id)
+    if latest is not None and body.reading_km < latest:
+        raise AppException(
+            422,
+            "UNPROCESSABLE",
+            f"Odometer reading {body.reading_km} km is lower than the "
+            f"previous reading of {latest} km",
+        )
+
+    reading = await odometer_repo.add_reading(
+        db,
+        vehicle_id=booking.vehicle_id,
+        reading_km=body.reading_km,
+        source="service_visit",
+        booking_id=booking_id,
+    )
+    await db.commit()
+    await db.refresh(reading)
+
+    return OdometerReadingResponse(
+        id=reading.id,
+        vehicle_id=reading.vehicle_id,
+        reading_km=reading.reading_km,
+        source=reading.source,
+        booking_id=reading.booking_id,
+        recorded_at=reading.recorded_at,
+    )
 
 
 # ── POST /provider/bookings/{id}/cancellation-request ───────────────
