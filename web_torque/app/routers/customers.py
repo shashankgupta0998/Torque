@@ -15,6 +15,9 @@ Auth levels per §4.6:
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +29,7 @@ from app.core.errors import AppException
 from app.dependencies.auth import get_current_user, require_kyc_verified
 from app.models.user import User
 from app.models.vehicle import Vehicle
+from app.models.vehicle_usage import VehicleUsage
 from app.repositories import booking_repo, user_repo, vehicle_repo
 from app.schemas.common import PaginatedResponse, PaginationMeta
 from app.schemas.customer import (
@@ -183,9 +187,15 @@ async def delete_address(
 
 
 class AddVehicleDTO(BaseModel):
-    """Request for POST /customers/me/vehicles — add a vehicle manually."""
+    """Request for POST /customers/me/vehicles — add a vehicle manually.
+
+    BR-USAGE-001: a minimal driving profile is mandatory at registration —
+    a request without terrain_profile + monthly_km_band is rejected 422.
+    """
 
     registration_number: str = Field(..., min_length=4, max_length=20)
+    terrain_profile: Literal["city", "highway", "mixed", "rough"]
+    monthly_km_band: Literal["lt_500", "500_1500", "1500_3000", "gt_3000"]
 
 
 @router.post(
@@ -229,6 +239,16 @@ async def add_vehicle(
     )
     db.add(vehicle)
     await db.flush()
+
+    # BR-USAGE-001: persist the minimal driving profile alongside the vehicle
+    db.add(
+        VehicleUsage(
+            vehicle_id=vehicle.id,
+            terrain_profile=body.terrain_profile,
+            monthly_km_band=body.monthly_km_band,
+            profile_source="registration",
+        )
+    )
     await db.commit()
     await db.refresh(vehicle)
 
@@ -241,6 +261,8 @@ async def add_vehicle(
         year=vehicle.year,
         fuel_type=vehicle.fuel_type or "petrol",
         vehicle_type=vehicle.vehicle_type or "car",
+        terrain_profile=body.terrain_profile,
+        monthly_km_band=body.monthly_km_band,
         verification_source=vehicle.verification_source,
         verification_status=vehicle.verification_status,
         rc_expiry_date=vehicle.rc_expiry_date,
@@ -263,24 +285,29 @@ async def list_vehicles(
     BR-VEH-011: rc_owner_name NEVER returned.
     """
     vehicles = await vehicle_repo.get_customer_vehicles(db, user.id)
-    return [
-        VehicleListResponse(
-            id=v.id,
-            customer_id=v.customer_id,
-            registration_number=v.registration_number,
-            make=v.make,
-            model=v.model_name,
-            year=v.year,
-            fuel_type=v.fuel_type or "petrol",
-            vehicle_type=v.vehicle_type or "car",
-            verification_source=v.verification_source,
-            verification_status=v.verification_status,
-            rc_expiry_date=v.rc_expiry_date,
-            status=v.status,
-            created_at=v.created_at,
+    result = []
+    for v in vehicles:
+        usage = await db.get(VehicleUsage, v.id)
+        result.append(
+            VehicleListResponse(
+                id=v.id,
+                customer_id=v.customer_id,
+                registration_number=v.registration_number,
+                make=v.make,
+                model=v.model_name,
+                year=v.year,
+                fuel_type=v.fuel_type or "petrol",
+                vehicle_type=v.vehicle_type or "car",
+                terrain_profile=usage.terrain_profile if usage else None,
+                monthly_km_band=usage.monthly_km_band if usage else None,
+                verification_source=v.verification_source,
+                verification_status=v.verification_status,
+                rc_expiry_date=v.rc_expiry_date,
+                status=v.status,
+                created_at=v.created_at,
+            )
         )
-        for v in vehicles
-    ]
+    return result
 
 
 @router.get(
@@ -304,6 +331,7 @@ async def get_vehicle(
     if vehicle is None or vehicle.customer_id != user.id:
         raise AppException(404, "NOT_FOUND", "Vehicle not found")
 
+    usage = await db.get(VehicleUsage, vehicle.id)
     return VehicleListResponse(
         id=vehicle.id,
         customer_id=vehicle.customer_id,
@@ -313,6 +341,8 @@ async def get_vehicle(
         year=vehicle.year,
         fuel_type=vehicle.fuel_type or "petrol",
         vehicle_type=vehicle.vehicle_type or "car",
+        terrain_profile=usage.terrain_profile if usage else None,
+        monthly_km_band=usage.monthly_km_band if usage else None,
         verification_source=vehicle.verification_source,
         verification_status=vehicle.verification_status,
         rc_expiry_date=vehicle.rc_expiry_date,
@@ -352,6 +382,100 @@ async def delete_vehicle(
     await vehicle_repo.soft_delete(db, vehicle_id)
     await db.commit()
     return {"success": True}
+
+
+# ── Vehicle driving profile (MOD-024) ────────────────────────────────
+
+
+class VehicleUsageDTO(BaseModel):
+    """Request for POST /customers/me/vehicles/{id}/usage."""
+
+    terrain_profile: Literal["city", "highway", "mixed", "rough"]
+    monthly_km_band: Literal["lt_500", "500_1500", "1500_3000", "gt_3000"]
+
+
+class VehicleUsageResponse(BaseModel):
+    """Driving profile for a vehicle."""
+
+    vehicle_id: int
+    terrain_profile: str
+    monthly_km_band: str
+    profile_source: str
+    profile_updated_at: datetime
+
+
+async def _owned_vehicle_or_404(
+    vehicle_id: int, user: User, db: AsyncSession
+) -> Vehicle:
+    vehicle = await vehicle_repo.get_by_id(db, vehicle_id)
+    if vehicle is None or vehicle.customer_id != user.id:
+        raise AppException(404, "NOT_FOUND", "Vehicle not found")
+    return vehicle
+
+
+@router.post(
+    "/customers/me/vehicles/{vehicle_id}/usage",
+    response_model=VehicleUsageResponse,
+)
+async def set_vehicle_usage(
+    vehicle_id: int,
+    body: VehicleUsageDTO,
+    user: User = Depends(require_kyc_verified),
+    db: AsyncSession = Depends(get_db),
+):
+    """POST /customers/me/vehicles/{id}/usage — set/update the driving profile.
+
+    BR-USAGE-001. Upserts the vehicle_usage row.
+    """
+    await _owned_vehicle_or_404(vehicle_id, user, db)
+
+    usage = await db.get(VehicleUsage, vehicle_id)
+    if usage is None:
+        usage = VehicleUsage(
+            vehicle_id=vehicle_id,
+            terrain_profile=body.terrain_profile,
+            monthly_km_band=body.monthly_km_band,
+            profile_source="registration",
+        )
+        db.add(usage)
+    else:
+        usage.terrain_profile = body.terrain_profile
+        usage.monthly_km_band = body.monthly_km_band
+    await db.commit()
+    await db.refresh(usage)
+
+    return VehicleUsageResponse(
+        vehicle_id=usage.vehicle_id,
+        terrain_profile=usage.terrain_profile,
+        monthly_km_band=usage.monthly_km_band,
+        profile_source=usage.profile_source,
+        profile_updated_at=usage.profile_updated_at,
+    )
+
+
+@router.get(
+    "/customers/me/vehicles/{vehicle_id}/usage",
+    response_model=VehicleUsageResponse,
+)
+async def get_vehicle_usage(
+    vehicle_id: int,
+    user: User = Depends(require_kyc_verified),
+    db: AsyncSession = Depends(get_db),
+):
+    """GET /customers/me/vehicles/{id}/usage — read the driving profile."""
+    await _owned_vehicle_or_404(vehicle_id, user, db)
+
+    usage = await db.get(VehicleUsage, vehicle_id)
+    if usage is None:
+        raise AppException(404, "NOT_FOUND", "No driving profile for this vehicle")
+
+    return VehicleUsageResponse(
+        vehicle_id=usage.vehicle_id,
+        terrain_profile=usage.terrain_profile,
+        monthly_km_band=usage.monthly_km_band,
+        profile_source=usage.profile_source,
+        profile_updated_at=usage.profile_updated_at,
+    )
 
 
 # ── Bookings ─────────────────────────────────────────────────────────

@@ -85,6 +85,8 @@ class VehicleListResponse(BaseModel):
     year: int
     fuel_type: Literal["petrol", "diesel", "electric", "cng"] = "petrol"
     vehicle_type: Literal["car", "two_wheeler"] = "car"
+    terrain_profile: str | None = None
+    monthly_km_band: str | None = None
     verification_source: str = "digilocker"
     verification_status: str = "verified"
     rc_expiry_date: Optional[date] = None
