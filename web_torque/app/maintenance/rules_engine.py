@@ -2,12 +2,14 @@
 
 Given a resolved manufacturer schedule (app.maintenance.schedule_resolver),
 the vehicle's usage profile and its latest odometer reading, compute each
-task's maintenance status: `due`, `due_soon`, or `not_due`.
+task's maintenance status: `due`, `due_soon`, `not_due` — or `not_needed`
+when an expert override applies.
 
 Pure deterministic code — no LLM calls, no wall-clock reads inside the pure
 core (ARCH-020, BR-MAINT-001). All banding thresholds come from PlatformConfig
-(BR-MAINT-005). The `not_needed` anti-upsell outcome depends on expert
-maintenance_rules and is computed by a later issue — not here.
+(BR-MAINT-005). Expert `maintenance_rules` overrides (ARCH-027) either flip a
+task to `not_needed` with a stated reason — the anti-upsell outcome — or
+replace its service intervals.
 """
 from __future__ import annotations
 
@@ -21,9 +23,10 @@ from app.maintenance.schedule_resolver import (
     VehicleSpec,
     resolve_schedule,
 )
+from app.models.maintenance import MaintenanceRule
 from app.models.vehicle import Vehicle
 from app.models.vehicle_usage import VehicleUsage
-from app.repositories import config_repo, odometer_repo
+from app.repositories import config_repo, maintenance_rules_repo, odometer_repo
 
 # Terrain profiles that put a vehicle on the manufacturer severe schedule
 # (BR-USAGE-004). `short_trips` trip patterns do the same.
@@ -43,16 +46,33 @@ class StatusThresholds:
 
 
 @dataclass(frozen=True)
+class RuleOverride:
+    """An expert override applying to one task (resolved from maintenance_rules).
+
+    `is_not_needed` flips the task to the anti-upsell `not_needed` status; an
+    interval value replaces the manufacturer figure for that dimension. `reason`
+    is always populated — every expert rule is justified.
+    """
+
+    is_not_needed: bool
+    reason: str
+    interval_km: int | None
+    interval_months: int | None
+
+
+@dataclass(frozen=True)
 class TaskStatus:
     """Computed maintenance status for one task."""
 
     task_code: str
     task_label: str
-    status: str           # "due" | "due_soon" | "not_due"
+    status: str           # "due" | "due_soon" | "not_due" | "not_needed"
     schedule_variant: str  # "normal" | "severe"
     match_type: str        # "type_a" | "type_b" — from schedule resolution
     interval_km: int | None
     interval_months: int | None
+    # populated only when an expert rule override applied to this task
+    reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,14 +159,18 @@ def compute_statuses(
     current_km: int | None,
     age_months: int,
     thresholds: StatusThresholds,
+    overrides: dict[str, RuleOverride] | None = None,
 ) -> list[TaskStatus]:
     """Compute every task's status — pure, deterministic, DB-free.
 
     For each resolved task the engine selects the normal or severe interval
     set from the usage profile, then bands the km and month dimensions and
-    combines them whichever-comes-first.
+    combines them whichever-comes-first. An expert override keyed by task_code
+    either flips the task to `not_needed` (with the override's reason) or
+    replaces the interval(s) it specifies before banding.
     """
     variant = select_variant(usage)
+    overrides = overrides or {}
     statuses: list[TaskStatus] = []
     for task in resolution.resolutions:
         schedule = task.schedule
@@ -157,24 +181,71 @@ def compute_statuses(
             interval_km = schedule.normal_interval_km
             interval_months = schedule.normal_interval_months
 
-        km_status = _dimension_status(
-            current_km, interval_km, thresholds.due_soon_km
-        )
-        month_status = _dimension_status(
-            age_months, interval_months, thresholds.due_soon_months
-        )
+        override = overrides.get(task.task_code)
+        reason = override.reason if override else None
+
+        if override and override.is_not_needed:
+            status = "not_needed"
+        else:
+            if override:
+                if override.interval_km is not None:
+                    interval_km = override.interval_km
+                if override.interval_months is not None:
+                    interval_months = override.interval_months
+            km_status = _dimension_status(
+                current_km, interval_km, thresholds.due_soon_km
+            )
+            month_status = _dimension_status(
+                age_months, interval_months, thresholds.due_soon_months
+            )
+            status = _combine(km_status, month_status)
+
         statuses.append(
             TaskStatus(
                 task_code=task.task_code,
                 task_label=schedule.task_label,
-                status=_combine(km_status, month_status),
+                status=status,
                 schedule_variant=variant,
                 match_type=task.match_type,
                 interval_km=interval_km,
                 interval_months=interval_months,
+                reason=reason,
             )
         )
     return statuses
+
+
+def _resolve_overrides(
+    rules: list[MaintenanceRule], vehicle_year: int | None
+) -> dict[str, RuleOverride]:
+    """Resolve active expert rules to one override per task — pure, DB-free.
+
+    Mirrors the schedule Type A/B hierarchy: a rule whose year matches the
+    vehicle wins; otherwise a year-NULL (Type B) rule applies.
+    """
+    by_task: dict[str, list[MaintenanceRule]] = {}
+    for rule in rules:
+        by_task.setdefault(rule.task_code, []).append(rule)
+
+    overrides: dict[str, RuleOverride] = {}
+    for task_code, candidates in by_task.items():
+        candidates = sorted(candidates, key=lambda r: r.id or 0)
+        type_a = (
+            next((r for r in candidates if r.year == vehicle_year), None)
+            if vehicle_year is not None
+            else None
+        )
+        type_b = next((r for r in candidates if r.year is None), None)
+        chosen = type_a or type_b
+        if chosen is None:
+            continue
+        overrides[task_code] = RuleOverride(
+            is_not_needed=chosen.is_not_needed,
+            reason=chosen.reason,
+            interval_km=chosen.override_interval_km,
+            interval_months=chosen.override_interval_months,
+        )
+    return overrides
 
 
 def _age_months(vehicle_year: int, as_of: date) -> int:
@@ -217,11 +288,20 @@ async def evaluate_vehicle(
     current_km = await odometer_repo.latest_reading_km(db, vehicle_id)
     thresholds = await load_thresholds(db)
 
+    rules = await maintenance_rules_repo.list_active_for_vehicle(
+        db,
+        vehicle_type=spec.vehicle_type,
+        make=spec.make,
+        model=spec.model,
+    )
+    overrides = _resolve_overrides(rules, vehicle.year)
+
     tasks = compute_statuses(
         resolution,
         usage=usage,
         current_km=current_km,
         age_months=_age_months(vehicle.year, as_of),
         thresholds=thresholds,
+        overrides=overrides,
     )
     return MaintenanceEvaluation(tasks=tasks, has_data=True)

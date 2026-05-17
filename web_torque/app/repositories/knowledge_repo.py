@@ -66,14 +66,19 @@ def log_curation_action(
     expert_id: int,
     action: str,
     entity_id: int,
+    entity_type: str = "knowledge_item",
     note: str | None = None,
 ) -> None:
-    """Append an expert_curation_log row (BR-EXP-002 — call BEFORE the action)."""
+    """Append an expert_curation_log row (BR-EXP-002 — call BEFORE the action).
+
+    `entity_type` defaults to `knowledge_item`; maintenance-rule curation
+    passes `maintenance_rule`.
+    """
     db.add(
         ExpertCurationLog(
             expert_id=expert_id,
             action=action,
-            entity_type="knowledge_item",
+            entity_type=entity_type,
             entity_id=entity_id,
             note=note,
         )

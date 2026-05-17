@@ -49,4 +49,7 @@ from app.models.knowledge import (  # noqa: F401
     KnowledgeItem,
     ExpertCurationLog,
 )
-from app.models.maintenance import MaintenanceSchedule  # noqa: F401
+from app.models.maintenance import (  # noqa: F401
+    MaintenanceRule,
+    MaintenanceSchedule,
+)
