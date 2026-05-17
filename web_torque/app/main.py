@@ -20,6 +20,7 @@ from app.routers.auth import router as auth_router
 from app.routers.bookings import router as bookings_router
 from app.routers.customers import router as customers_router
 from app.routers.driver import router as driver_router
+from app.routers.expert import router as expert_router
 from app.routers.kyc import router as kyc_router
 from app.routers.notifications import router as notifications_router
 from app.routers.provider_portal import router as provider_portal_router
@@ -63,6 +64,7 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(bookings_router, prefix="/api/v1")
 app.include_router(customers_router, prefix="/api/v1")
 app.include_router(driver_router, prefix="/api/v1")
+app.include_router(expert_router, prefix="/api/v1")
 app.include_router(kyc_router, prefix="/api/v1")
 app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(provider_portal_router, prefix="/api/v1")
