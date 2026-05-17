@@ -1,0 +1,4 @@
+{
+  "_doc": "HITL — maintenance advice is safety-relevant. Populate `schedules` ONLY with manufacturer schedule data that a human has sourced and validated; never generate it. Each row: vehicle_type ('car'|'two_wheeler'), make, model, year (integer, or null for a general Type B schedule), task_code, task_label, normal_interval_km, normal_interval_months, severe_interval_km, severe_interval_months (any interval may be null), typical_cost_min, typical_cost_max, source_name. Then run: python3 -m app.seeds.maintenance_schedule_loader",
+  "schedules": []
+}
