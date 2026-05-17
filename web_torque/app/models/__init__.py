@@ -44,3 +44,8 @@ from app.models.chat import ChatSession, CustomerMemory  # noqa: F401
 # ── v1.2 AI Platform ─────────────────────────────────────────────────
 from app.models.ai_platform import CustomerContext  # noqa: F401
 from app.models.vehicle_usage import VehicleUsage, OdometerReading  # noqa: F401
+from app.models.knowledge import (  # noqa: F401
+    KnowledgeSource,
+    KnowledgeItem,
+    ExpertCurationLog,
+)
