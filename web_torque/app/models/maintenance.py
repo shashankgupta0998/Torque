@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
@@ -96,7 +97,7 @@ class MaintenanceRule(Base):
     year: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     task_code: Mapped[str] = mapped_column(String(50), nullable=False)
     is_not_needed: Mapped[bool] = mapped_column(
-        Boolean, server_default=func.false(), nullable=False
+        Boolean, server_default=text("false"), nullable=False
     )
     override_interval_km: Mapped[Optional[int]] = mapped_column(
         Integer, nullable=True
