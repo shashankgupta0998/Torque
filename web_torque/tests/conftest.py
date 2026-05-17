@@ -110,3 +110,70 @@ def fake_redis(monkeypatch):
     monkeypatch.setattr("app.core.redis.redis_client", fake)
     monkeypatch.setattr("app.dependencies.rate_limit.redis_client", fake)
     return fake
+
+
+@pytest_asyncio.fixture
+async def booking_factory(db):
+    """Async factory: builds the FK object graph and returns a persisted Booking.
+
+    Usage:  booking = await booking_factory(status="pending", version=1)
+    """
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    from app.models.booking import Booking
+    from app.models.provider import ServiceProvider
+    from app.models.service import Service, ServiceCategory
+    from app.models.user import User
+    from app.models.vehicle import Vehicle
+
+    _counter = {"n": 0}
+
+    async def _make(status: str = "pending", version: int = 1) -> Booking:
+        _counter["n"] += 1
+        n = _counter["n"]
+
+        customer = User(
+            name=f"Cust {n}", email=f"cust{n}@test.com", phone=f"90000000{n:02d}",
+            password_hash="x", role="customer", status="active", kyc_status="verified",
+        )
+        owner = User(
+            name=f"Owner {n}", email=f"owner{n}@test.com", phone=f"91000000{n:02d}",
+            password_hash="x", role="provider_owner", status="active",
+        )
+        db.add_all([customer, owner])
+        await db.flush()
+
+        provider = ServiceProvider(
+            user_id=owner.id, business_name=f"Garage {n}",
+            address="1 Test Rd", city="Mumbai",
+        )
+        category = ServiceCategory(name=f"Category {n}")
+        db.add_all([provider, category])
+        await db.flush()
+
+        service = Service(
+            provider_id=provider.id, category_id=category.id, name=f"Service {n}",
+            price=Decimal("1000.00"), estimated_duration_mins=60,
+        )
+        vehicle = Vehicle(
+            customer_id=customer.id, registration_number=f"MH01AB{n:04d}",
+            make="Maruti", model_name="Swift", year=2021, rc_owner_name=f"Cust {n}",
+            verification_source="digilocker", verification_status="verified",
+        )
+        db.add_all([service, vehicle])
+        await db.flush()
+
+        booking = Booking(
+            customer_id=customer.id, provider_id=provider.id, vehicle_id=vehicle.id,
+            service_id=service.id, status=status,
+            scheduled_at=datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc),
+            booking_fee=Decimal("50.00"), booking_fee_gst_amount=Decimal("9.00"),
+            repair_cost=Decimal("1000.00"), repair_payment_status="pending",
+            idempotency_key=f"idem-{n}", version=version,
+        )
+        db.add(booking)
+        await db.flush()
+        return booking
+
+    return _make

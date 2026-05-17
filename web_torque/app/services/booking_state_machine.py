@@ -121,6 +121,13 @@ async def transition(
             409, "CONFLICT", f"Booking is already {booking.status}"
         )
 
+    # Capture the previous status BEFORE the UPDATE ... RETURNING below.
+    # That statement loads the updated row into SQLAlchemy's identity map,
+    # mutating this `booking` instance in place — so `booking.status` would
+    # otherwise already be the NEW status by the time we build the history
+    # row (ARCH-013 / BR-BOOK-013 — audit trail integrity).
+    previous_status = booking.status
+
     # ── Guard: awaiting_approval lock (BR-BOOK-010) ──────────────────
     # While awaiting approval, only customer, system, or admin can act
     if booking.status == "awaiting_approval" and actor_role not in (
@@ -195,7 +202,7 @@ async def transition(
     db.add(
         BookingStatusHistory(
             booking_id=booking.id,
-            from_status=booking.status,
+            from_status=previous_status,
             to_status=new_status,
             actor_id=actor_id,
             actor_role=actor_role,
