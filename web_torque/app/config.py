@@ -80,6 +80,13 @@ class Settings(BaseSettings):
     CHATBOT_MAX_HISTORY_MESSAGES: int = 20  # last N messages in active context
     CHATBOT_SESSION_TTL: int = 3600  # 1 hour session inactivity timeout (seconds)
 
+    # ── AI Platform — model routing (MOD-030, ARCH-025, SPECS §19.8) ──
+    # tier→model map. Empty = unconfigured. During development all three
+    # may point at one free model; swapped to paid models before launch.
+    AI_MODEL_TIER_CHEAP: str = ""     # buddy agent, intent routing, data extraction
+    AI_MODEL_TIER_MID: str = ""       # standard chatbot answers
+    AI_MODEL_TIER_FRONTIER: str = ""  # complex maintenance explanation, review synthesis
+
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8"}
 
 
