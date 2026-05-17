@@ -177,3 +177,67 @@ async def booking_factory(db):
         return booking
 
     return _make
+
+
+@pytest_asyncio.fixture
+async def prebooking_graph(db):
+    """Builds customer + provider + service + vehicle for booking-intake tests.
+
+    Returns an object with: customer (User), provider (ServiceProvider),
+    service (Service), vehicle (Vehicle).
+
+    Also seeds PlatformConfig rows required by the create_booking handler
+    (booking_fee, booking_fee_gst_rate) so payment_service.snapshot_booking_fee_with_gst
+    does not raise.
+    """
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app.models.admin import PlatformConfig
+    from app.models.provider import ServiceProvider
+    from app.models.service import Service, ServiceCategory
+    from app.models.user import User
+    from app.models.vehicle import Vehicle
+
+    customer = User(
+        name="Intake Cust", email="intakecust@test.com", phone="9800000001",
+        password_hash="x", role="customer", status="active", kyc_status="verified",
+    )
+    owner = User(
+        name="Intake Owner", email="intakeowner@test.com", phone="9810000001",
+        password_hash="x", role="provider_owner", status="active",
+    )
+    db.add_all([customer, owner])
+    await db.flush()
+
+    provider = ServiceProvider(
+        user_id=owner.id, business_name="Intake Garage",
+        address="1 Test Rd", city="Mumbai", bay_count=2,
+    )
+    category = ServiceCategory(name="Intake Category")
+    db.add_all([provider, category])
+    await db.flush()
+
+    service = Service(
+        provider_id=provider.id, category_id=category.id, name="Oil Change",
+        price=Decimal("1000.00"), estimated_duration_mins=60,
+    )
+    vehicle = Vehicle(
+        customer_id=customer.id, registration_number="MH01XX0001",
+        make="Maruti", model_name="Swift", year=2021, rc_owner_name="Intake Cust",
+        verification_source="digilocker", verification_status="verified",
+    )
+    db.add_all([service, vehicle])
+    await db.flush()
+
+    # Seed PlatformConfig rows needed by payment_service.snapshot_booking_fee_with_gst
+    db.add_all([
+        PlatformConfig(key="booking_fee", value="50"),
+        PlatformConfig(key="booking_fee_gst_rate", value="18"),
+    ])
+    await db.flush()
+
+    return SimpleNamespace(
+        customer=customer, provider=provider, service=service, vehicle=vehicle
+    )
