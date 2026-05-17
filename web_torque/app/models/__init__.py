@@ -50,6 +50,7 @@ from app.models.knowledge import (  # noqa: F401
     ExpertCurationLog,
 )
 from app.models.maintenance import (  # noqa: F401
+    MaintenanceInsight,
     MaintenanceRule,
     MaintenanceSchedule,
 )

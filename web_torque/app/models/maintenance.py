@@ -21,6 +21,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -131,4 +132,46 @@ class MaintenanceRule(Base):
             "idx_maintenance_rules_lookup",
             "vehicle_type", "make", "model", "status",
         ),
+    )
+
+
+class MaintenanceInsight(Base):
+    """A precomputed proactive maintenance insight for one task (SPECS §19.4).
+
+    Written per-vehicle by a scheduled Celery job (ARCH-021): the rules engine
+    decides `status`/intervals; a cheap-tier model renders `recommendation` and
+    `reason`. One row per (vehicle, task); the job replaces a vehicle's rows
+    wholesale on each run.
+    """
+
+    __tablename__ = "maintenance_insights"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vehicle_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("vehicles.id", ondelete="CASCADE"), nullable=False
+    )
+    task_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    task_label: Mapped[str] = mapped_column(String(150), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    schedule_variant: Mapped[str] = mapped_column(String(20), nullable=False)
+    recommendation: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    interval_km: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    interval_months: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=True
+    )
+    generated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('due','due_soon','not_due','not_needed')",
+            name="ck_maintenance_insights_status",
+        ),
+        UniqueConstraint(
+            "vehicle_id", "task_code",
+            name="uq_maintenance_insights_vehicle_task",
+        ),
+        Index("idx_maintenance_insights_vehicle", "vehicle_id"),
     )
