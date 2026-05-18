@@ -9,10 +9,16 @@ Full beat schedule configured in MOD-018.
 
 from __future__ import annotations
 
+import asyncio
+import functools
+import logging
+
 from celery import Celery
 from celery.schedules import crontab
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 celery_app = Celery(
     "torqe",
@@ -33,6 +39,39 @@ celery_app.conf.update(
 
 # Auto-discover tasks in app.jobs.* modules
 celery_app.autodiscover_tasks(["app.jobs"])
+
+
+def celery_async_task(*, retry: bool = True, **task_options):
+    """Register an `async def` coroutine as a Celery task.
+
+    The decorated coroutine *is* the task body — it takes the task's
+    arguments directly, with no `self` and no event-loop boilerplate. This
+    seam owns the event-loop lifecycle (via `asyncio.run`) and the
+    failure handling: when `retry` is True it logs and retries; when
+    `retry=False` it logs and lets the exception propagate (fail fast).
+
+    Extra keyword arguments are forwarded to `celery_app.task` — typically
+    `name`, `max_retries`, and `default_retry_delay`.
+    """
+
+    def decorator(async_fn):
+        task_options.setdefault(
+            "name", f"{async_fn.__module__}.{async_fn.__name__}"
+        )
+
+        @functools.wraps(async_fn)
+        def _run(self, *args, **kwargs):
+            try:
+                return asyncio.run(async_fn(*args, **kwargs))
+            except Exception as exc:
+                logger.error("Celery task %s failed: %s", self.name, exc)
+                if retry:
+                    raise self.retry(exc=exc)
+                raise
+
+        return celery_app.task(bind=True, **task_options)(_run)
+
+    return decorator
 
 # ── Celery Beat schedule (SPECS §9, MOD-018) ────────────────────────
 celery_app.conf.beat_schedule = {

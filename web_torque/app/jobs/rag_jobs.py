@@ -18,35 +18,20 @@ reindex_provider_reviews(provider_id):
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 
-from app.jobs.celery_app import celery_app
+from app.jobs.celery_app import celery_async_task
 
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(name="app.jobs.rag_jobs.index_reviews_for_rag")
-def index_reviews_for_rag() -> dict:
+@celery_async_task(name="app.jobs.rag_jobs.index_reviews_for_rag", retry=False)
+async def index_reviews_for_rag() -> dict:
     """Nightly job: embed all un-indexed published reviews into rag_chunks.
 
     Idempotent — skips reviews that already have entries in rag_chunks.
     """
-    return asyncio.get_event_loop().run_until_complete(_index_reviews())
-
-
-@celery_app.task(name="app.jobs.rag_jobs.reindex_provider_reviews")
-def reindex_provider_reviews(provider_id: int) -> dict:
-    """Re-embed all published reviews for a specific provider.
-
-    Called after a new review is submitted.
-    """
-    return asyncio.get_event_loop().run_until_complete(_reindex_provider(provider_id))
-
-
-async def _index_reviews() -> dict:
-    """Async implementation of review indexing."""
     from sqlalchemy import text
     from app.core.database import async_session_factory
     from app.config import settings
@@ -97,8 +82,12 @@ async def _index_reviews() -> dict:
         return {"status": "ok", "indexed": indexed}
 
 
-async def _reindex_provider(provider_id: int) -> dict:
-    """Async implementation of provider re-indexing."""
+@celery_async_task(name="app.jobs.rag_jobs.reindex_provider_reviews", retry=False)
+async def reindex_provider_reviews(provider_id: int) -> dict:
+    """Re-embed all published reviews for a specific provider.
+
+    Called after a new review is submitted.
+    """
     from sqlalchemy import text
     from app.core.database import async_session_factory
     from app.config import settings
