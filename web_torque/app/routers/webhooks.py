@@ -25,8 +25,13 @@ from app.config import settings
 from app.core.database import get_db
 from app.core.errors import AppException
 from app.integrations import razorpay_client, whatsapp
-from app.repositories import payment_repo
-from app.services import kyc_service, payment_service, whatsapp_service
+from app.repositories import payment_repo, whatsapp_repo
+from app.services import (
+    buddy_service,
+    kyc_service,
+    payment_service,
+    whatsapp_service,
+)
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
@@ -248,8 +253,17 @@ async def whatsapp_inbound(
         for change in entry.get("changes", []):
             for message in change.get("value", {}).get("messages", []):
                 wa_phone = message.get("from")
-                if wa_phone:
-                    await whatsapp_service.record_inbound(db, wa_phone)
+                if not wa_phone:
+                    continue
+                # Refresh the 24-hour window, then drive any open buddy
+                # conversation free-form inside that now-open window.
+                await whatsapp_service.record_inbound(db, wa_phone)
+                conversation = await whatsapp_repo.get_by_wa_phone(db, wa_phone)
+                if conversation is not None:
+                    text = message.get("text", {}).get("body", "")
+                    await buddy_service.advance(
+                        db, conversation.customer_id, text
+                    )
 
     await db.commit()
     return {"success": True}

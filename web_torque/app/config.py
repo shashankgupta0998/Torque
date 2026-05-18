@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     WHATSAPP_VERIFY_TOKEN: str = ""        # GET verification handshake token
     WHATSAPP_GRAPH_URL: str = "https://graph.facebook.com/v21.0"
     WHATSAPP_TEMPLATE_NAME: str = "maintenance_update"  # approved fallback template
+    WHATSAPP_BUDDY_TEMPLATE: str = "buddy_checkin"      # monthly buddy opener
 
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8"}
 
