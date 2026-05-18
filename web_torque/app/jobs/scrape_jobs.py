@@ -11,11 +11,11 @@ RULE-V1.1-007: Never manually triggered — schedule only.
 import asyncio
 import logging
 
-from celery import shared_task
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.jobs.celery_app import celery_async_task
 from app.models.scrape import ScrapeSource
 from app.models.vehicle_document import VehicleDocument
 from app.repositories import scrape_repo, vehicle_doc_repo
@@ -26,8 +26,10 @@ from app.scraping.scraper_registry import get_scraper
 logger = logging.getLogger(__name__)
 
 
-@shared_task(name="app.jobs.scrape_jobs.scrape_vehicle_documents")
-def scrape_vehicle_documents() -> dict:
+@celery_async_task(
+    name="app.jobs.scrape_jobs.scrape_vehicle_documents", retry=False
+)
+async def scrape_vehicle_documents() -> dict:
     """
     Weekly vehicle document scraping job.
 
@@ -41,11 +43,6 @@ def scrape_vehicle_documents() -> dict:
 
     Returns summary dict with counts.
     """
-    return asyncio.run(_scrape_all())
-
-
-async def _scrape_all() -> dict:
-    """Async implementation of the scraping pipeline."""
     from app.core.database import async_session_factory
 
     stats = {

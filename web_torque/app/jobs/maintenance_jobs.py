@@ -10,13 +10,12 @@ without duplication.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from sqlalchemy import select
 
 from app.core.database import async_session_factory
-from app.jobs.celery_app import celery_app
+from app.jobs.celery_app import celery_async_task
 from app.maintenance import insight_service
 from app.models.user import User
 from app.models.vehicle import Vehicle
@@ -29,47 +28,13 @@ logger = logging.getLogger(__name__)
 _KEY_STATUSES = ("due", "due_soon", "not_needed")
 
 
-@celery_app.task(
+@celery_async_task(
     name="app.jobs.maintenance_jobs.precompute_maintenance_insights",
-    bind=True,
     max_retries=2,
     default_retry_delay=60,
 )
-def precompute_maintenance_insights(self) -> dict:
+async def precompute_maintenance_insights() -> dict:
     """Recompute maintenance insights for every vehicle."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(_recompute_all())
-    except Exception as exc:
-        logger.error("precompute_maintenance_insights failed: %s", exc)
-        raise self.retry(exc=exc)
-    finally:
-        loop.close()
-
-
-@celery_app.task(
-    name="app.jobs.maintenance_jobs.regenerate_vehicle_insights",
-    bind=True,
-    max_retries=2,
-    default_retry_delay=30,
-)
-def regenerate_vehicle_insights(self, vehicle_id: int) -> dict:
-    """Recompute maintenance insights for a single vehicle (e.g. after a new
-    odometer reading)."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(_recompute_one(vehicle_id))
-    except Exception as exc:
-        logger.error(
-            "regenerate_vehicle_insights failed for vehicle %s: %s",
-            vehicle_id, exc,
-        )
-        raise self.retry(exc=exc)
-    finally:
-        loop.close()
-
-
-async def _recompute_all() -> dict:
     async with async_session_factory() as db:
         vehicle_ids = list(
             (await db.execute(select(Vehicle.id))).scalars().all()
@@ -85,7 +50,14 @@ async def _recompute_all() -> dict:
     return {"vehicles": len(vehicle_ids), "rows": total_rows}
 
 
-async def _recompute_one(vehicle_id: int) -> dict:
+@celery_async_task(
+    name="app.jobs.maintenance_jobs.regenerate_vehicle_insights",
+    max_retries=2,
+    default_retry_delay=30,
+)
+async def regenerate_vehicle_insights(vehicle_id: int) -> dict:
+    """Recompute maintenance insights for a single vehicle (e.g. after a new
+    odometer reading)."""
     async with async_session_factory() as db:
         rows = await insight_service.recompute_vehicle(vehicle_id, db)
         await db.commit()
@@ -124,22 +96,27 @@ def compose_summary(
     return subject, body
 
 
-@celery_app.task(
+@celery_async_task(
     name="app.jobs.maintenance_jobs.email_maintenance_summaries",
-    bind=True,
     max_retries=2,
     default_retry_delay=300,
 )
-def email_maintenance_summaries(self) -> dict:
+async def email_maintenance_summaries() -> dict:
     """Email every customer a weekly digest of their key maintenance insights."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(_email_all_summaries())
-    except Exception as exc:
-        logger.error("email_maintenance_summaries failed: %s", exc)
-        raise self.retry(exc=exc)
-    finally:
-        loop.close()
+    async with async_session_factory() as db:
+        digests = await collect_summaries(db)
+
+    sent = 0
+    for email, subject, body in digests:
+        try:
+            from app.jobs.notification_jobs import send_email_task
+
+            send_email_task.delay(email, subject, body)
+            sent += 1
+        except Exception as exc:  # a broker hiccup must not abort the run
+            logger.warning("Failed to enqueue maintenance summary email: %s", exc)
+    logger.info("Maintenance summary emails enqueued: %d", sent)
+    return {"emails": sent}
 
 
 async def collect_summaries(db) -> list[tuple[str, str, str]]:
@@ -174,20 +151,3 @@ async def collect_summaries(db) -> list[tuple[str, str, str]]:
         subject, body = summary
         digests.append((customer.email, subject, body))
     return digests
-
-
-async def _email_all_summaries() -> dict:
-    async with async_session_factory() as db:
-        digests = await collect_summaries(db)
-
-    sent = 0
-    for email, subject, body in digests:
-        try:
-            from app.jobs.notification_jobs import send_email_task
-
-            send_email_task.delay(email, subject, body)
-            sent += 1
-        except Exception as exc:  # a broker hiccup must not abort the run
-            logger.warning("Failed to enqueue maintenance summary email: %s", exc)
-    logger.info("Maintenance summary emails enqueued: %d", sent)
-    return {"emails": sent}

@@ -7,7 +7,6 @@ free-form once the customer replies — see `app.services.buddy_service`.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from sqlalchemy import select
@@ -15,7 +14,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.core.database import async_session_factory
 from app.integrations import whatsapp
-from app.jobs.celery_app import celery_app
+from app.jobs.celery_app import celery_async_task
 from app.models.whatsapp import WhatsAppConversation
 from app.repositories import vehicle_repo
 from app.services import buddy_service
@@ -23,22 +22,17 @@ from app.services import buddy_service
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(
+@celery_async_task(
     name="app.jobs.buddy_jobs.run_monthly_buddy_checkins",
-    bind=True,
     max_retries=2,
     default_retry_delay=300,
 )
-def run_monthly_buddy_checkins(self) -> dict:
+async def run_monthly_buddy_checkins() -> dict:
     """Open a monthly buddy check-in for every opted-in customer."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(_run_all_checkins())
-    except Exception as exc:
-        logger.error("run_monthly_buddy_checkins failed: %s", exc)
-        raise self.retry(exc=exc)
-    finally:
-        loop.close()
+    async with async_session_factory() as db:
+        result = await run_checkins(db)
+        await db.commit()
+    return result
 
 
 async def run_checkins(db, *, send_template=whatsapp.send_template) -> dict:
@@ -80,10 +74,3 @@ async def run_checkins(db, *, send_template=whatsapp.send_template) -> dict:
             logger.warning("Failed to send buddy opener template: %s", exc)
     logger.info("Monthly buddy check-ins started: %d", started)
     return {"started": started}
-
-
-async def _run_all_checkins() -> dict:
-    async with async_session_factory() as db:
-        result = await run_checkins(db)
-        await db.commit()
-    return result

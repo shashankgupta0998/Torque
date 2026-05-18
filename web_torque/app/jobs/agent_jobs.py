@@ -11,18 +11,17 @@ from __future__ import annotations
 import json
 import logging
 
-from app.jobs.celery_app import celery_app
+from app.jobs.celery_app import celery_async_task
 
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(
+@celery_async_task(
     name="app.jobs.agent_jobs.summarise_session",
-    bind=True,
     max_retries=2,
     default_retry_delay=30,
 )
-def summarise_session(self, session_id: str, customer_id: int) -> dict:
+async def summarise_session(session_id: str, customer_id: int) -> dict:
     """
     Summarise a completed chat session and store as customer memory.
 
@@ -42,27 +41,6 @@ def summarise_session(self, session_id: str, customer_id: int) -> dict:
         "last_discussed_at": "2024-01-15T10:30:00Z"
     }
     """
-    import asyncio
-
-    loop = asyncio.new_event_loop()
-    try:
-        result = loop.run_until_complete(
-            _async_summarise(session_id, customer_id)
-        )
-        return result
-    except Exception as exc:
-        logger.error(
-            "summarise_session failed for session %s: %s",
-            session_id,
-            str(exc),
-        )
-        raise self.retry(exc=exc)
-    finally:
-        loop.close()
-
-
-async def _async_summarise(session_id: str, customer_id: int) -> dict:
-    """Async implementation of session summarisation."""
     from sqlalchemy import select
 
     from app.core.database import async_session_factory
