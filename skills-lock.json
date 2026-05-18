@@ -18,6 +18,30 @@
       "sourceType": "github",
       "skillPath": "skills/engineering/to-issues/SKILL.md",
       "computedHash": "47f648f3414848ccfc62cb41d2828b7e575fb5e7cbd6c4bdf630c063b5dc5e82"
+    },
+    "writing-plans": {
+      "source": "superpowers-marketplace/superpowers",
+      "sourceType": "plugin",
+      "skillPath": ".agents/skills/writing-plans/SKILL.md",
+      "computedHash": "90056bad3d5f196fa7c9fec0ffe592e6d9c86bc983e406642a51d1a4198b7024"
+    },
+    "subagent-driven-development": {
+      "source": "superpowers-marketplace/superpowers",
+      "sourceType": "plugin",
+      "skillPath": ".agents/skills/subagent-driven-development/SKILL.md",
+      "computedHash": "081ad3869e55c80bf8f890b4768a90c0e8057daf94b1b6fadebfc85ea5b8304a"
+    },
+    "finishing-a-development-branch": {
+      "source": "superpowers-marketplace/superpowers",
+      "sourceType": "plugin",
+      "skillPath": ".agents/skills/finishing-a-development-branch/SKILL.md",
+      "computedHash": "dd2f82c6dc8582b621f9eb57fcb65f557f88eadf872727ac81d0840ae12c504e"
+    },
+    "using-superpowers": {
+      "source": "superpowers-marketplace/superpowers",
+      "sourceType": "plugin",
+      "skillPath": ".agents/skills/using-superpowers/SKILL.md",
+      "computedHash": "316e29381219adf0cac62190c67aeabf427d6e6e5f2735541d502b3d339be7aa"
     }
   }
 }
