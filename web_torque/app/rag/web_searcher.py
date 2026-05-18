@@ -17,6 +17,7 @@ from typing import TypedDict
 
 import httpx
 
+from app.ai_platform import model_client
 from app.config import settings
 from app.core.redis import redis_client
 
@@ -99,13 +100,8 @@ async def _extract_causes_from_snippets(
     source_urls: list[str],
 ) -> WebSearchResult:
     """Use LLM to extract structured causes from web snippets."""
-    if not settings.ANTHROPIC_API_KEY:
-        return _mock_search(make, model, year, symptom)
 
-    try:
-        import anthropic
-
-        client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+    async def _work() -> WebSearchResult:
         prompt = f"""Based on these web search snippets about "{make} {model} {year} {symptom}":
 
 {chr(10).join(f'- {s}' for s in snippets if s)}
@@ -116,12 +112,11 @@ Extract:
 
 Return ONLY a JSON object: {{"likely_causes": [...], "recommended_services": [...]}}"""
 
-        message = await client.messages.create(
+        raw = (await model_client.complete(
             model=settings.RAG_LLM_MODEL,
             max_tokens=400,
             messages=[{"role": "user", "content": prompt}],
-        )
-        raw = message.content[0].text.strip()
+        )).strip()
         if raw.startswith("```"):
             raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
             raw = raw.rsplit("```", 1)[0]
@@ -132,9 +127,15 @@ Return ONLY a JSON object: {{"likely_causes": [...], "recommended_services": [..
             recommended_services=parsed.get("recommended_services", []),
             source_urls=source_urls,
         )
-    except Exception as e:
-        logger.warning("LLM extraction failed: %s", e)
-        return WebSearchResult(likely_causes=[], recommended_services=[], source_urls=source_urls)
+
+    # No model → useful mock; a runtime failure → an empty result.
+    return await model_client.with_fallback(
+        _work,
+        lambda: _mock_search(make, model, year, symptom),
+        on_error=lambda: WebSearchResult(
+            likely_causes=[], recommended_services=[], source_urls=source_urls
+        ),
+    )
 
 
 def _mock_search(

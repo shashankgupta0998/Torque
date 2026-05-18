@@ -14,12 +14,10 @@ Dev mode: When ANTHROPIC_API_KEY is empty, returns a sensible mock.
 from __future__ import annotations
 
 import json
-import logging
 from typing import TypedDict
 
+from app.ai_platform import model_client
 from app.config import settings
-
-logger = logging.getLogger(__name__)
 
 
 class ParsedIntent(TypedDict):
@@ -67,14 +65,8 @@ async def parse_intent(query: str) -> ParsedIntent:
     Dev mode: returns mock intent based on keyword matching when
     ANTHROPIC_API_KEY is empty.
     """
-    if not settings.ANTHROPIC_API_KEY:
-        return _mock_parse(query)
-
-    try:
-        import anthropic
-
-        client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-        message = await client.messages.create(
+    async def _work() -> ParsedIntent:
+        raw = (await model_client.complete(
             model=settings.RAG_LLM_MODEL,
             max_tokens=500,
             messages=[
@@ -86,9 +78,7 @@ async def parse_intent(query: str) -> ParsedIntent:
                     ),
                 }
             ],
-        )
-
-        raw = message.content[0].text.strip()
+        )).strip()
         # Strip markdown code fences if present
         if raw.startswith("```"):
             raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
@@ -104,9 +94,7 @@ async def parse_intent(query: str) -> ParsedIntent:
             urgency=parsed.get("urgency", "normal"),
         )
 
-    except Exception as e:
-        logger.warning("Intent parsing failed, using fallback: %s", e)
-        return _mock_parse(query)
+    return await model_client.with_fallback(_work, lambda: _mock_parse(query))
 
 
 def _mock_parse(query: str) -> ParsedIntent:

@@ -32,6 +32,7 @@ from app.agent import (
     session_store,
     vehicle_doc_resolver,
 )
+from app.ai_platform import model_client
 from app.config import settings
 from app.models.chat import ChatSession
 from app.models.vehicle import Vehicle
@@ -278,14 +279,7 @@ async def _call_llm(messages: list[dict]) -> str:
 
     In dev mode (no API key), returns a mock response.
     """
-    if not settings.ANTHROPIC_API_KEY:
-        return _mock_llm_response(messages)
-
-    try:
-        import anthropic
-
-        client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-
+    async def _work() -> str:
         # Separate system message from conversation
         system_content = ""
         conversation = []
@@ -294,22 +288,22 @@ async def _call_llm(messages: list[dict]) -> str:
                 system_content = msg["content"]
             else:
                 conversation.append(msg)
-
-        response = await client.messages.create(
+        return await model_client.complete(
             model=settings.CHATBOT_LLM_MODEL,
             max_tokens=1024,
             system=system_content,
             messages=conversation,
         )
 
-        return response.content[0].text
-
-    except Exception as e:
-        logger.error("LLM call failed: %s", str(e))
-        return (
+    # Dev mode (no key) shows a useful mock; a runtime failure apologises.
+    return await model_client.with_fallback(
+        _work,
+        lambda: _mock_llm_response(messages),
+        on_error=lambda: (
             "I'm sorry, I'm having trouble processing your request right now. "
             "Please try again in a moment."
-        )
+        ),
+    )
 
 
 def _mock_llm_response(messages: list[dict]) -> str:

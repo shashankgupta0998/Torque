@@ -12,8 +12,7 @@ import json
 import logging
 from dataclasses import dataclass
 
-from app.ai_platform import model_router
-from app.config import settings
+from app.ai_platform import model_client, model_router
 from app.maintenance.rules_engine import TaskStatus
 
 logger = logging.getLogger(__name__)
@@ -72,13 +71,10 @@ async def render_insights(
     """
     if not tasks:
         return []
-    if not settings.ANTHROPIC_API_KEY:
-        return [template_render(t, vehicle_label) for t in tasks]
-    try:
-        return await _model_render(tasks, vehicle_label)
-    except Exception as exc:  # never hard-fail — fall back to templates
-        logger.warning("Insight model render failed (%s); using templates", exc)
-        return [template_render(t, vehicle_label) for t in tasks]
+    return await model_client.with_fallback(
+        lambda: _model_render(tasks, vehicle_label),
+        lambda: [template_render(t, vehicle_label) for t in tasks],
+    )
 
 
 async def _model_render(
@@ -89,8 +85,6 @@ async def _model_render(
     The model receives the *already-decided* status for each task and only
     writes prose — it never changes a status (ARCH-021).
     """
-    import anthropic
-
     model = model_router.resolve("cheap")
     decided = [
         {
@@ -110,13 +104,12 @@ async def _model_render(
         f"base the reason on it.\n\nVehicle: {vehicle_label}\n"
         f"Tasks: {json.dumps(decided)}"
     )
-    client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-    response = await client.messages.create(
+    raw = await model_client.complete(
         model=model,
         max_tokens=1024,
         messages=[{"role": "user", "content": prompt}],
     )
-    parsed = json.loads(response.content[0].text)
+    parsed = json.loads(raw)
     if not isinstance(parsed, list) or len(parsed) != len(tasks):
         raise ValueError("model returned a mismatched insight list")
     return [
