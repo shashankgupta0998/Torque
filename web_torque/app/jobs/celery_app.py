@@ -96,4 +96,9 @@ celery_app.conf.beat_schedule = {
         "task": "app.jobs.maintenance_jobs.email_maintenance_summaries",
         "schedule": crontab(minute=0, hour=3, day_of_week=1),  # Mon 08:30 IST
     },
+    # ── Buddy Check-in Agent (MOD-028) ───────────────────────
+    "run-monthly-buddy-checkins": {
+        "task": "app.jobs.buddy_jobs.run_monthly_buddy_checkins",
+        "schedule": crontab(minute=0, hour=4, day_of_month=1),  # 1st, 09:30 IST
+    },
 }
