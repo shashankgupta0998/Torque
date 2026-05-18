@@ -20,6 +20,7 @@ from typing import TypedDict
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_platform import model_client
 from app.config import settings
 from app.models.booking import Booking
 from app.models.provider import ServiceProvider
@@ -440,31 +441,21 @@ async def _llm_synthesise(context: SearchContext) -> dict:
 
     Dev mode: returns mock reasoning and summaries.
     """
-    if not settings.ANTHROPIC_API_KEY:
-        return _mock_synthesise(context)
-
-    try:
-        import anthropic
-
-        client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+    async def _work() -> dict:
         prompt = build_llm_prompt(context)
-
-        message = await client.messages.create(
+        raw = (await model_client.complete(
             model=settings.RAG_LLM_MODEL,
             max_tokens=1000,
             messages=[{"role": "user", "content": prompt}],
-        )
-
-        raw = message.content[0].text.strip()
+        )).strip()
         if raw.startswith("```"):
             raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
             raw = raw.rsplit("```", 1)[0]
-
         return json.loads(raw)
 
-    except Exception as e:
-        logger.warning("LLM synthesis failed, using mock: %s", e)
-        return _mock_synthesise(context)
+    return await model_client.with_fallback(
+        _work, lambda: _mock_synthesise(context)
+    )
 
 
 def _mock_synthesise(context: SearchContext) -> dict:

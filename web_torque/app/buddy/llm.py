@@ -8,13 +8,10 @@ deterministic templates so the engine still runs in dev and tests.
 from __future__ import annotations
 
 import json
-import logging
 
-from app.ai_platform import model_router
+from app.ai_platform import model_client, model_router
 from app.buddy.conversation import BUDDY_PERSONA, BuddyField
 from app.config import settings
-
-logger = logging.getLogger(__name__)
 
 
 def _template_extract(message: str, field: BuddyField) -> str | None:
@@ -35,32 +32,17 @@ def _template_extract(message: str, field: BuddyField) -> str | None:
 
 async def extract(message: str, field: BuddyField) -> str | None:
     """Extract the value of `field` from a customer reply."""
-    if not settings.ANTHROPIC_API_KEY:
-        return _template_extract(message, field)
-    try:
-        return await _model_extract(message, field)
-    except Exception as exc:  # never hard-fail — fall back to the template
-        logger.warning("Buddy extract model call failed (%s)", exc)
-        return _template_extract(message, field)
+    return await model_client.with_fallback(
+        lambda: _model_extract(message, field),
+        lambda: _template_extract(message, field),
+    )
 
 
 async def compose(field: BuddyField, gathered: dict[str, str]) -> str:
     """Compose the next warm question for `field`."""
-    if not settings.ANTHROPIC_API_KEY:
-        return field.question_hint
-    try:
-        return await _model_compose(field, gathered)
-    except Exception as exc:
-        logger.warning("Buddy compose model call failed (%s)", exc)
-        return field.question_hint
-
-
-def _client_and_model():
-    import anthropic
-
-    return (
-        anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY),
-        model_router.resolve("cheap"),
+    return await model_client.with_fallback(
+        lambda: _model_compose(field, gathered),
+        lambda: field.question_hint,
     )
 
 
@@ -73,14 +55,13 @@ def _system_block() -> list[dict]:
 
 
 async def _model_extract(message: str, field: BuddyField) -> str | None:
-    client, model = _client_and_model()
     allowed = (
         f" Respond with exactly one of: {', '.join(field.allowed)}."
         if field.allowed
         else " Respond with a short phrase, or NONE if the reply says nothing."
     )
-    response = await client.messages.create(
-        model=model,
+    raw = await model_client.complete(
+        model=model_router.resolve("cheap"),
         max_tokens=32,
         system=_system_block(),
         messages=[{
@@ -91,7 +72,7 @@ async def _model_extract(message: str, field: BuddyField) -> str | None:
             ),
         }],
     )
-    answer = response.content[0].text.strip()
+    answer = raw.strip()
     if answer.upper() == "NONE" or not answer:
         return None
     if field.allowed and answer not in field.allowed:
@@ -100,9 +81,8 @@ async def _model_extract(message: str, field: BuddyField) -> str | None:
 
 
 async def _model_compose(field: BuddyField, gathered: dict[str, str]) -> str:
-    client, model = _client_and_model()
-    response = await client.messages.create(
-        model=model,
+    raw = await model_client.complete(
+        model=model_router.resolve("cheap"),
         max_tokens=128,
         system=_system_block(),
         messages=[{
@@ -114,4 +94,4 @@ async def _model_compose(field: BuddyField, gathered: dict[str, str]) -> str:
             ),
         }],
     )
-    return response.content[0].text.strip()
+    return raw.strip()

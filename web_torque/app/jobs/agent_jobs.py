@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 
+from app.ai_platform import model_client
 from app.jobs.celery_app import celery_async_task
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,6 @@ async def summarise_session(session_id: str, customer_id: int) -> dict:
     from sqlalchemy import select
 
     from app.core.database import async_session_factory
-    from app.config import settings
     from app.models.chat import ChatSession, CustomerMemory
     from app.agent.memory_manager import save_memory
 
@@ -69,7 +69,7 @@ async def summarise_session(session_id: str, customer_id: int) -> dict:
         messages_text = _format_messages_for_summary(session.messages)
 
         # 3. Get summary (LLM or mock)
-        summary = await _get_summary(messages_text, settings.ANTHROPIC_API_KEY)
+        summary = await _get_summary(messages_text)
 
         # 4. Store in customer_memory
         await save_memory(db, customer_id, session_id, summary)
@@ -102,16 +102,10 @@ def _format_messages_for_summary(messages: list[dict]) -> str:
     return "\n".join(lines)
 
 
-async def _get_summary(messages_text: str, api_key: str | None) -> dict:
+async def _get_summary(messages_text: str) -> dict:
     """Get a structured summary of the conversation."""
-    if not api_key:
-        return _mock_summary(messages_text)
 
-    try:
-        import anthropic
-
-        client = anthropic.AsyncAnthropic(api_key=api_key)
-
+    async def _work() -> dict:
         prompt = f"""Analyse this vehicle maintenance support conversation and produce a JSON summary.
 
 The JSON must contain exactly these keys:
@@ -126,27 +120,23 @@ Conversation transcript:
 
 Respond ONLY with the JSON object, no other text."""
 
-        response = await client.messages.create(
+        raw_text = (await model_client.complete(
             model="claude-sonnet-4-20250514",
             max_tokens=512,
             messages=[{"role": "user", "content": prompt}],
-        )
+        )).strip()
 
-        raw_text = response.content[0].text.strip()
-
-        # Parse JSON from response
         # Handle potential markdown code blocks
         if raw_text.startswith("```"):
             raw_text = raw_text.split("\n", 1)[1]
             if raw_text.endswith("```"):
                 raw_text = raw_text[:-3].strip()
 
-        summary = json.loads(raw_text)
-        return summary
+        return json.loads(raw_text)
 
-    except Exception as e:
-        logger.error("LLM summarisation failed: %s", str(e))
-        return _mock_summary(messages_text)
+    return await model_client.with_fallback(
+        _work, lambda: _mock_summary(messages_text)
+    )
 
 
 def _mock_summary(messages_text: str) -> dict:
