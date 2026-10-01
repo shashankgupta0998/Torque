@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { useSingleNavigate } from '@/hooks/useSingleNavigate'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, Car, MessageSquare, Plus, Search } from 'lucide-react'
 import { Button, Card, StatusBadge, Skeleton, EmptyState } from '@/design-system'
@@ -15,7 +15,7 @@ function formatINR(value: string | number): string {
 
 export default function Dashboard() {
   const { user } = useAuthStore()
-  const navigate = useNavigate()
+  const navigate = useSingleNavigate()
 
   const { data: activeBookings, isLoading: loadingBookings } = useQuery({
     queryKey: ['bookings', 'active'],
