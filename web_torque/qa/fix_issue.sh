@@ -48,7 +48,8 @@ Reply with the agent's final message verbatim." \
   --allowedTools "Agent" "Read" "Grep" "Glob" "Edit(./**)" "Write(./**)" \
     "Bash(gh issue view:*)" "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git branch --show-current)" \
     "Bash(cd:*)" "Bash(npm test:*)" "Bash(npx vitest:*)" "Bash(npx tsc:*)" "Bash(npx eslint:*)" "Bash(npm run lint:*)" \
-    "Bash(qa/verify.sh)" "Bash(pytest:*)" "Bash($TORQE_VENV/bin/pytest:*)" "Bash($TORQE_VENV/bin/python -m pytest:*)" \
+    "Bash(qa/verify.sh:*)" "Bash(./qa/verify.sh:*)" "Bash(bash qa/verify.sh:*)" "Bash($WT/web_torque/qa/verify.sh:*)" \
+    "Bash(tail:*)" "Bash(head:*)" "Bash(pytest:*)" "Bash($TORQE_VENV/bin/pytest:*)" "Bash($TORQE_VENV/bin/python -m pytest:*)" \
   --disallowedTools "Edit(qa/verify.sh)" "Edit(qa/lint-baseline.txt)" "Edit(qa/fix_issue.sh)" "Edit(.claude/**)" \
     "Edit(frontend/vitest.config.ts)" "Edit(frontend/eslint.config.js)" "Edit(frontend/tsconfig*.json)" "Edit(frontend/package*.json)" \
     "Bash(git commit:*)" "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git rebase:*)" "Bash(git stash:*)" \
