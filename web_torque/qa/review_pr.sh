@@ -73,7 +73,9 @@ else
   [ -z "$(git status --porcelain -- "$FE/src")" ] || fail "worktree not clean after mutation check"
   SUMMARY=$(echo "$OUT" | grep -E "^ +Tests " | sed 's/^ *//')
   if echo "$OUT" | grep -qE "Tests .*failed"; then
-    if echo "$OUT" | grep -qE "AssertionError|expected .* to"; then
+    # Behavioural failures: assertion errors AND Testing Library "element not found" (the UI lacks what the test expects).
+    # WEAK only if every failure is a setup/import error.
+    if echo "$OUT" | grep -qE "AssertionError|expected .* to|TestingLibraryElementError|Unable to find"; then
       MUT="PASS: with the fix reverted, the PR's tests FAIL on assertions ($SUMMARY). The tests prove the fix."
     else
       MUT="WEAK: with the fix reverted, tests fail but not on assertions (likely import/setup errors) ($SUMMARY)."
