@@ -37,3 +37,28 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run tests
         run: pytest -v
+
+  frontend-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web_torque/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web_torque/frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Type-check
+        run: npm run typecheck
+      - name: Lint (ratchet — errors may not exceed qa/lint-baseline.txt)
+        run: |
+          BASELINE=$(cat ../qa/lint-baseline.txt)
+          ERRORS=$(npx eslint . -f json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).reduce((n,f)=>n+f.errorCount,0)))")
+          echo "lint errors: $ERRORS (baseline $BASELINE)"
+          [ "$ERRORS" -le "$BASELINE" ]
+      - name: Unit tests
+        run: npm test

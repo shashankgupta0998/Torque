@@ -29,8 +29,13 @@ node_modules/
 *~
 .DS_Store
 
-# Claude Code
-.claude/
+# Claude Code — share team config (agents, skills, commands, settings.json);
+# keep personal/machine state (settings.local.json, worktrees, launch.json) out
+**/.claude/*
+!**/.claude/agents/
+!**/.claude/skills/
+!**/.claude/commands/
+!**/.claude/settings.json
 
 # Logs
 *.log
@@ -43,3 +48,14 @@ htmlcov/
 # Database
 *.db
 *.sqlite3
+
+# QA agent browser snapshots/screenshots (regenerated every run)
+**/qa/artifacts/
+
+# QA pipeline run logs, raw JSON, cost ledger
+**/qa/runs/
+
+# QA agent outputs (GitHub issues/PRs are the record)
+**/qa/findings/
+**/qa/tickets/
+**/qa/prs/
