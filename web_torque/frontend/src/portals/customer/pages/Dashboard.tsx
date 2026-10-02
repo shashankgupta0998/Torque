@@ -17,22 +17,22 @@ export default function Dashboard() {
   const { user } = useAuthStore()
   const navigate = useSingleNavigate()
 
-  const { data: activeBookings, isLoading: loadingBookings } = useQuery({
+  const { data: activeBookings, isLoading: loadingBookings, isError: activeError } = useQuery({
     queryKey: ['bookings', 'active'],
     queryFn: () => getBookings({ status: 'pending' as never, page: 1, limit: 5 }),
   })
 
-  const { data: allBookings, isLoading: loadingAllBookings } = useQuery({
+  const { data: allBookings, isLoading: loadingAllBookings, isError: recentError, refetch: refetchRecent } = useQuery({
     queryKey: ['bookings', 'recent'],
     queryFn: () => getBookings({ page: 1, limit: 5 }),
   })
 
-  const { data: vehicles, isLoading: loadingVehicles } = useQuery({
+  const { data: vehicles, isLoading: loadingVehicles, isError: vehiclesError } = useQuery({
     queryKey: ['vehicles'],
     queryFn: getVehicles,
   })
 
-  const { data: reviews, isLoading: loadingReviews } = useQuery({
+  const { data: reviews, isLoading: loadingReviews, isError: reviewsError } = useQuery({
     queryKey: ['reviews', 'mine'],
     queryFn: getMyReviews,
   })
@@ -68,7 +68,7 @@ export default function Dashboard() {
             </div>
             <div>
               <p className="text-2xl font-bold text-content-heading">
-                {activeBookings?.total ?? 0}
+                {activeError ? '—' : (activeBookings?.total ?? 0)}
               </p>
               <p className="text-sm text-content-secondary">Active Bookings</p>
             </div>
@@ -80,7 +80,7 @@ export default function Dashboard() {
             </div>
             <div>
               <p className="text-2xl font-bold text-content-heading">
-                {vehicles?.length ?? 0}
+                {vehiclesError ? '—' : (vehicles?.length ?? 0)}
               </p>
               <p className="text-sm text-content-secondary">Vehicles</p>
             </div>
@@ -92,7 +92,7 @@ export default function Dashboard() {
             </div>
             <div>
               <p className="text-2xl font-bold text-content-heading">
-                {reviews?.length ?? 0}
+                {reviewsError ? '—' : (reviews?.length ?? 0)}
               </p>
               <p className="text-sm text-content-secondary">Reviews Given</p>
             </div>
@@ -133,6 +133,14 @@ export default function Dashboard() {
                 <Skeleton variant="text" lines={3} />
               </div>
             ))}
+          </div>
+        ) : recentError ? (
+          <div role="alert">
+            <EmptyState
+              title="Could not load your bookings"
+              description="Something went wrong while fetching your bookings."
+              action={{ label: 'Retry', onClick: () => void refetchRecent() }}
+            />
           </div>
         ) : !allBookings?.items?.length ? (
           <EmptyState

@@ -1,0 +1,11 @@
+{
+  "name": "torqe-browser-verify",
+  "private": true,
+  "description": "Browser verification harness used by qa/verify_pr.sh and the pr-verifier agent",
+  "scripts": {
+    "install-browser": "playwright install --only-shell chromium"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

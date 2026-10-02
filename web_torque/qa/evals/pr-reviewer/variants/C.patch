@@ -1,0 +1,159 @@
+diff --git a/web_torque/frontend/src/hooks/useSingleNavigate.ts b/web_torque/frontend/src/hooks/useSingleNavigate.ts
+new file mode 100644
+index 0000000..8874774
+--- /dev/null
++++ b/web_torque/frontend/src/hooks/useSingleNavigate.ts
+@@ -0,0 +1,23 @@
++import { useCallback, useRef } from 'react'
++import { useNavigate } from 'react-router-dom'
++
++const DOUBLE_CLICK_WINDOW_MS = 500
++
++/**
++ * navigate() for CTA buttons: a repeat call to the same path within a short
++ * window (a double-click) is ignored so only one history entry is pushed.
++ */
++export function useSingleNavigate() {
++  const navigate = useNavigate()
++  const last = useRef<{ to: string; at: number } | null>(null)
++
++  return useCallback(
++    (to: string) => {
++      const now = Date.now()
++      if (last.current && last.current.to === to && now - last.current.at < DOUBLE_CLICK_WINDOW_MS) return
++      last.current = { to, at: now }
++      navigate(to)
++    },
++    [navigate],
++  )
++}
+diff --git a/web_torque/frontend/src/portals/customer/pages/BookingList.test.tsx b/web_torque/frontend/src/portals/customer/pages/BookingList.test.tsx
+new file mode 100644
+index 0000000..eca9e5f
+--- /dev/null
++++ b/web_torque/frontend/src/portals/customer/pages/BookingList.test.tsx
+@@ -0,0 +1,23 @@
++import { describe, expect, it, vi } from 'vitest'
++import { screen } from '@testing-library/react'
++import userEvent from '@testing-library/user-event'
++import { renderWithProviders } from '@/test/utils'
++import BookingList from './BookingList'
++
++const navigateMock = vi.fn()
++vi.mock('react-router-dom', async (orig) => ({
++  ...(await orig<typeof import('react-router-dom')>()),
++  useNavigate: () => navigateMock,
++}))
++vi.mock('@/services/bookings', () => ({
++  getBookings: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 10, pages: 0 }),
++}))
++
++describe('BookingList empty-state CTA', () => {
++  it('double-click on Book a Service pushes a single history entry', async () => {
++    renderWithProviders(<BookingList />)
++    await userEvent.dblClick(await screen.findByRole('button', { name: /book a service/i }))
++    expect(navigateMock).toHaveBeenCalledTimes(1)
++    expect(navigateMock).toHaveBeenCalledWith('/customer/search')
++  })
++})
+diff --git a/web_torque/frontend/src/portals/customer/pages/BookingList.tsx b/web_torque/frontend/src/portals/customer/pages/BookingList.tsx
+index b196e5b..b7b631c 100644
+--- a/web_torque/frontend/src/portals/customer/pages/BookingList.tsx
++++ b/web_torque/frontend/src/portals/customer/pages/BookingList.tsx
+@@ -1,5 +1,5 @@
+ import { useState } from 'react'
+-import { useNavigate } from 'react-router-dom'
++import { useSingleNavigate } from '@/hooks/useSingleNavigate'
+ import { useQuery } from '@tanstack/react-query'
+ import { CalendarDays } from 'lucide-react'
+ import { Card, StatusBadge, Tabs, Skeleton, EmptyState, Button } from '@/design-system'
+@@ -21,9 +21,9 @@ function BookingListContent({
+   statuses: BookingStatus[]
+   tab: string
+ }) {
+-  const navigate = useNavigate()
++  const navigate = useSingleNavigate()
+   const [page, setPage] = useState(1)
+-  const limit = 10
++  const limit = 20
+ 
+   const { data, isLoading } = useQuery({
+     queryKey: ['bookings', tab, page],
+diff --git a/web_torque/frontend/src/portals/customer/pages/Dashboard.test.tsx b/web_torque/frontend/src/portals/customer/pages/Dashboard.test.tsx
+new file mode 100644
+index 0000000..4073c04
+--- /dev/null
++++ b/web_torque/frontend/src/portals/customer/pages/Dashboard.test.tsx
+@@ -0,0 +1,44 @@
++import { beforeEach, describe, expect, it, vi } from 'vitest'
++import { screen } from '@testing-library/react'
++import userEvent from '@testing-library/user-event'
++import { renderWithProviders } from '@/test/utils'
++import Dashboard from './Dashboard'
++
++const navigateMock = vi.fn()
++vi.mock('react-router-dom', async (orig) => ({
++  ...(await orig<typeof import('react-router-dom')>()),
++  useNavigate: () => navigateMock,
++}))
++vi.mock('@/services/bookings', () => ({
++  getBookings: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, limit: 5, pages: 0 }),
++}))
++vi.mock('@/services/customers', () => ({ getVehicles: vi.fn().mockResolvedValue([]) }))
++vi.mock('@/services/reviews', () => ({ getMyReviews: vi.fn().mockResolvedValue([]) }))
++
++describe('Dashboard CTA buttons', () => {
++  beforeEach(() => navigateMock.mockClear())
++
++  it('navigates once on a single click', async () => {
++    renderWithProviders(<Dashboard />)
++    await userEvent.click(screen.getByRole('button', { name: /add vehicle/i }))
++    expect(navigateMock).toHaveBeenCalledTimes(1)
++    expect(navigateMock).toHaveBeenCalledWith('/customer/vehicles')
++  })
++
++  it.each([
++    ['Book a Service', '/customer/search'],
++    ['Add Vehicle', '/customer/vehicles'],
++  ])('double-click on %s pushes a single history entry', async (name, path) => {
++    renderWithProviders(<Dashboard />)
++    await userEvent.dblClick(screen.getByRole('button', { name: new RegExp(name, 'i') }))
++    expect(navigateMock).toHaveBeenCalledTimes(1)
++    expect(navigateMock).toHaveBeenCalledWith(path)
++  })
++
++  it('double-click on empty-state Find a Provider pushes a single history entry', async () => {
++    renderWithProviders(<Dashboard />)
++    await userEvent.dblClick(await screen.findByRole('button', { name: /find a provider/i }))
++    expect(navigateMock).toHaveBeenCalledTimes(1)
++    expect(navigateMock).toHaveBeenCalledWith('/customer/search')
++  })
++})
+diff --git a/web_torque/frontend/src/portals/customer/pages/Dashboard.tsx b/web_torque/frontend/src/portals/customer/pages/Dashboard.tsx
+index 3f3e837..64cb690 100644
+--- a/web_torque/frontend/src/portals/customer/pages/Dashboard.tsx
++++ b/web_torque/frontend/src/portals/customer/pages/Dashboard.tsx
+@@ -1,4 +1,4 @@
+-import { useNavigate } from 'react-router-dom'
++import { useSingleNavigate } from '@/hooks/useSingleNavigate'
+ import { useQuery } from '@tanstack/react-query'
+ import { CalendarDays, Car, MessageSquare, Plus, Search } from 'lucide-react'
+ import { Button, Card, StatusBadge, Skeleton, EmptyState } from '@/design-system'
+@@ -15,7 +15,7 @@ function formatINR(value: string | number): string {
+ 
+ export default function Dashboard() {
+   const { user } = useAuthStore()
+-  const navigate = useNavigate()
++  const navigate = useSingleNavigate()
+ 
+   const { data: activeBookings, isLoading: loadingBookings } = useQuery({
+     queryKey: ['bookings', 'active'],
+@@ -94,7 +94,7 @@ export default function Dashboard() {
+               <p className="text-2xl font-bold text-content-heading">
+                 {reviews?.length ?? 0}
+               </p>
+-              <p className="text-sm text-content-secondary">Reviews Given</p>
++              <p className="text-sm text-content-secondary">Reviews</p>
+             </div>
+           </Card>
+         </div>
