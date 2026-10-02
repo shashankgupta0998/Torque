@@ -26,15 +26,21 @@ class World:
         if self.stop_after is not None and len(self.calls) >= self.stop_after:
             g.append((False, "kill switch: qa/STOP exists"))
         return g
-    def run(self, state, max_items=10, dry=False, conflicts=(), resolve_fails=()):
+    def run(self, state, max_items=10, dry=False, conflicts=(), resolve_fails=(), feedback=(), respond_fails=()):
         self.conflicts, self.resolved = list(conflicts), []
         def conflicts_fn(): return [n for n in self.conflicts if n not in self.resolved]
         def resolver(n):
             self.calls.append(f"pr-{n}"); self.spent += 1
             if n in resolve_fails: return {"ok": False, "cost": 1}
             self.resolved.append(n); return {"ok": True, "cost": 1}
+        self.answered = []
+        def responses_fn(): return [n for n in feedback if n not in self.answered]
+        def responder(n):
+            self.calls.append(f"resp-{n}"); self.spent += 1
+            if n in respond_fails: return {"ok": False, "cost": 1}
+            self.answered.append(n); return {"ok": True, "verdict": "RECOMMEND MERGE", "cost": 1}
         return orchestrate(self.queue(state), self.fixer, self.guards, state, max_items, dry, self.logs.append,
-                           conflicts_fn=conflicts_fn, resolver_fn=resolver)
+                           conflicts_fn=conflicts_fn, resolver_fn=resolver, responses_fn=responses_fn, responder_fn=responder)
 
 def test_severity_order_and_success():
     w, st = World(), {}
@@ -86,6 +92,25 @@ def test_failed_resolution_gives_up_after_max_attempts():
     w.run(st, conflicts=[62], resolve_fails={62})
     assert w.calls.count("pr-62") == 2, "2 failed resolutions → left for a human, never retried"
     assert st["issues"]["pr-62"]["failed_attempts"] == 2
+
+def test_feedback_answered_after_conflicts_before_new_work():
+    w = World()
+    res = w.run({}, conflicts=[62], feedback=[70])
+    assert w.calls == ["pr-62", "resp-70", 2, 3, 1], f"unblock, then finish open PRs, then new issues: {w.calls}"
+    assert res[1] == {"pr": 70, "action": "respond", "ok": True, "verdict": "RECOMMEND MERGE", "cost": 1, "failed_attempts": 0}
+
+def test_failed_response_not_retried_in_run_and_gives_up_after_max_attempts():
+    w, st = World(), {}
+    w.run(st, feedback=[70], respond_fails={70})
+    assert w.calls.count("resp-70") == 1 and w.calls[1:] == [2, 3, 1], "one try per run; new work still proceeds"
+    w.run(st, feedback=[70], respond_fails={70})
+    w.run(st, feedback=[70], respond_fails={70})
+    assert w.calls.count("resp-70") == 2 and st["issues"]["resp-70"]["failed_attempts"] == 2, "then left for a human"
+
+def test_dry_run_lists_feedback_but_answers_nothing():
+    w, st = World(), {}
+    res = w.run(st, max_items=2, dry=True, feedback=[70])
+    assert w.calls == [] and st == {} and res[0] == {"pr": 70, "action": "respond", "dry_run": True}
 
 if __name__ == "__main__":
     tests = [t for n, t in sorted(globals().items()) if n.startswith("test_")]
