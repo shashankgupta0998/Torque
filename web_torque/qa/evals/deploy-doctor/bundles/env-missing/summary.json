@@ -1,0 +1,72 @@
+{
+  "target": "local",
+  "target_type": "local",
+  "ref": "origin/main",
+  "sha": "faaecd6698944a588b8e68a13446bf0d111626ea",
+  "release": "20261002T191324-faaecd6",
+  "previous": "20261002T191236-faaecd6",
+  "outcome": "ROLLED BACK",
+  "failing_step": "health",
+  "decision": "rollback",
+  "steps": [
+    {
+      "step": "preflight",
+      "ok": true,
+      "detail": "all preflight checks pass"
+    },
+    {
+      "step": "build",
+      "ok": true,
+      "detail": "frontend built (807 KB dist) · gate VERIFY: PASS · 17 migration file(s)"
+    },
+    {
+      "step": "ship",
+      "ok": true,
+      "detail": "release 20261002T191324-faaecd6 is on the target at /home/dev/.cache/torqe-deploy/target/releases/20261002T191324-faaecd6"
+    },
+    {
+      "step": "migrate-check",
+      "ok": true,
+      "detail": "database at 018 · release head 017 · 0 pending"
+    },
+    {
+      "step": "switch",
+      "ok": true,
+      "detail": "current → releases/20261002T191324-faaecd6"
+    },
+    {
+      "step": "restart",
+      "ok": true,
+      "detail": "started API :8013 and web :5183 from releases/20261002T191324-faaecd6"
+    },
+    {
+      "step": "health",
+      "ok": false,
+      "detail": "http://127.0.0.1:8013/health never returned 200 (3 tries, last HTTP 000, process exited)"
+    },
+    {
+      "step": "rollback-switch",
+      "ok": true,
+      "detail": "current → releases/20261002T191236-faaecd6"
+    },
+    {
+      "step": "rollback-restart",
+      "ok": true,
+      "detail": "started API :8013 and web :5183 from releases/20261002T191236-faaecd6"
+    },
+    {
+      "step": "rollback-health",
+      "ok": true,
+      "detail": "http://127.0.0.1:8013/health → 200 after 2 tries"
+    },
+    {
+      "step": "record",
+      "ok": true,
+      "detail": "ledger: rolled_back, live = 20261002T191236-faaecd6"
+    }
+  ],
+  "warnings": [
+    "migrations: the database is at revision 018, which this release does not contain — the database is AHEAD of this code — NOT touched on this target; on an 'apply' target this stops the deploy"
+  ],
+  "drill": null
+}

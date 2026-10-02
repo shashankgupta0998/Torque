@@ -1,0 +1,65 @@
+{
+  "_about": "Deploy targets for qa/deploy.sh. Copy to qa/deploy/targets.json (not committed) and edit. Keys starting with _ are notes. {MAIN} = this checkout's web_torque/. No secret VALUES belong in this file — only where things are.",
+
+  "local": {
+    "_about": "A rehearsal target on this machine. Same pipeline, same directory layout as a server; the app runs as two plain processes on spare ports. Uses the dev Postgres/Redis READ-ONLY for schema (migrations: report) — it never changes the dev database schema.",
+    "type": "local",
+    "base": "~/.cache/torqe-deploy/local",
+    "env_file": "{MAIN}/.env",
+    "python": "{MAIN}/.venv/bin/python",
+    "api_port": 8013,
+    "web_port": 5183,
+    "migrations": "report",
+    "min_free_mb": 2000,
+    "keep_releases": 3,
+    "required_env": ["DATABASE_URL", "REDIS_URL", "ENCRYPTION_KEY", "JWT_SECRET_KEY"],
+    "depends_on": [
+      {"name": "postgres", "host": "127.0.0.1", "port": 5432},
+      {"name": "redis", "host": "127.0.0.1", "port": 6379}
+    ],
+    "policy": {"require_merged_to_main": true, "require_ci_green": true, "run_gate": true},
+    "health": {"retries": 20, "interval_s": 1.5},
+    "smoke": {
+      "_about": "Dev test accounts (already public in qa/browser/harness.cjs). The first account is critical: if a customer cannot log in, the release is rolled back.",
+      "api_probe": "/api/v1/customers/me",
+      "accounts": [
+        {"role": "customer", "email": "customer@test.com", "password": "customer123!", "read": "/api/v1/customers/me", "critical": true},
+        {"role": "provider", "email": "provider@test.com", "password": "provider123!", "read": "/api/v1/provider/profile", "critical": false},
+        {"role": "driver", "email": "driver@test.com", "password": "driver123!", "read": "/api/v1/driver/tasks", "critical": false},
+        {"role": "admin", "email": "9999999999@admin.torqe.in", "password": "admin123!", "read": "/api/v1/admin/providers", "critical": false}
+      ],
+      "browser_spec": "ux-bookings-loading.cjs"
+    }
+  },
+
+  "vm": {
+    "_about": "UNTESTED — written before any VM existed. Fill in host/user/paths once the server is set up (see qa/deploy/README.md, 'When the VM exists'). Always run --dry-run first. A real run also needs DEPLOY_VM_UNTESTED_OK=1.",
+    "type": "vm",
+    "host": "203.0.113.10",
+    "user": "deploy",
+    "ssh_port": 22,
+    "base": "/srv/torqe",
+    "env_file": "/srv/torqe/shared/.env",
+    "api_service": "torqe-api",
+    "web_service": "nginx",
+    "migrations": "apply",
+    "min_free_mb": 3000,
+    "keep_releases": 5,
+    "required_env": ["DATABASE_URL", "REDIS_URL", "ENCRYPTION_KEY", "JWT_SECRET_KEY", "CORS_ALLOWED_ORIGINS"],
+    "depends_on": [
+      {"name": "postgres", "host": "127.0.0.1", "port": 5432},
+      {"name": "redis", "host": "127.0.0.1", "port": 6379}
+    ],
+    "policy": {"require_merged_to_main": true, "require_ci_green": true, "run_gate": true},
+    "health": {"url": "http://127.0.0.1:8000/health", "retries": 20, "interval_s": 2},
+    "smoke": {
+      "_about": "Production has no dev test accounts. Create ONE dedicated smoke account per portal and export its credentials in the shell that runs the deploy; only the variable NAMES go here.",
+      "base_url": "https://torqe.example.com",
+      "api_probe": "/api/v1/customers/me",
+      "accounts": [
+        {"role": "customer", "email_env": "SMOKE_CUSTOMER_EMAIL", "password_env": "SMOKE_CUSTOMER_PASSWORD", "read": "/api/v1/customers/me", "critical": true}
+      ],
+      "browser_spec": null
+    }
+  }
+}

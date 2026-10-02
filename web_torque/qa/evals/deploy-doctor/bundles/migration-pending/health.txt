@@ -1,0 +1,5 @@
+--- health check of releases/20261003T101500-3c9e1f0
+try 1: HTTP 000
+try 2: HTTP 200
+--- health check of releases/20261001T090000-8b7a6c5
+try 1: HTTP 200

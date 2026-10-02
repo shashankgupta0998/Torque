@@ -1,0 +1,44 @@
+[
+  {
+    "name": "frontend-index",
+    "critical": true,
+    "ok": true,
+    "detail": "GET / → 200"
+  },
+  {
+    "name": "frontend-bundle",
+    "critical": true,
+    "ok": true,
+    "detail": "GET /assets/index-Q1w2e3r4.js → 200"
+  },
+  {
+    "name": "spa-deep-link",
+    "critical": false,
+    "ok": true,
+    "detail": "GET /login → 200"
+  },
+  {
+    "name": "api-through-proxy",
+    "critical": true,
+    "ok": true,
+    "detail": "GET /api/v1/customers/me (no token) → 401"
+  },
+  {
+    "name": "login-customer",
+    "critical": true,
+    "ok": false,
+    "detail": "POST /api/v1/auth/login → 500 (no access_token)"
+  },
+  {
+    "name": "read-customer",
+    "critical": true,
+    "ok": false,
+    "detail": "not checked — login failed"
+  },
+  {
+    "name": "browser-spec",
+    "critical": false,
+    "ok": true,
+    "detail": "SKIPPED — no browser_spec configured for this target"
+  }
+]

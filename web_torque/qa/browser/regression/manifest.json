@@ -1,0 +1,59 @@
+{
+ "version": 1,
+ "specs": [
+  {
+   "id": "issue-60-double-click-back",
+   "file": "specs/issue-60-double-click-back.cjs",
+   "status": "active",
+   "proves": "One Back press after double-clicking the dashboard \"Add Vehicle\", \"Book a Service\" or \"Find a Provider\" button returns to `/customer/dashboard`.",
+   "routes": [
+    "/customer/dashboard",
+    "/customer/search",
+    "/customer/vehicles"
+   ],
+   "account": "customer",
+   "sources": [
+    {
+     "candidate": "qa/browser/specs/issue-60-double-click-back.cjs",
+     "spec_sha256": "1ac8a9bb600f4c084698008336fe35ad139ed7f4f81054b3fd085ac1a81e6cd3",
+     "pr": 62,
+     "issue": 60
+    }
+   ],
+   "assertions": [
+    "Add Vehicle lands on /customer/vehicles",
+    "Book a Service lands on /customer/search",
+    "Find a Provider lands on /customer/search",
+    "one Back after double-clicking Add Vehicle returns to the dashboard",
+    "one Back after double-clicking Book a Service returns to the dashboard",
+    "one Back after double-clicking Find a Provider returns to the dashboard"
+   ],
+   "added": "2026-10-03T00:51",
+   "last_result": {
+    "at": "2026-10-03T00:58",
+    "result": "pass",
+    "runs": [
+     "pass"
+    ],
+    "run": "regression-2026-10-03T005847"
+   },
+   "history": [
+    {
+     "at": "2026-10-03T00:51",
+     "result": "pass"
+    },
+    {
+     "at": "2026-10-03T00:58",
+     "result": "pass"
+    },
+    {
+     "at": "2026-10-03T00:58",
+     "result": "pass"
+    }
+   ],
+   "flakes": 0,
+   "quarantine": null
+  }
+ ],
+ "rejected": []
+}

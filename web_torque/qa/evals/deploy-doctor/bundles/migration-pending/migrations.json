@@ -1,0 +1,13 @@
+{
+  "mode": "report",
+  "release_head": "018",
+  "action": "report",
+  "detail": "1 pending (018) — NOT applied on this target; the new code runs against the old schema",
+  "pending": [
+    {
+      "rev": "018",
+      "file": "018_customer_preferred_language.py",
+      "destructive": []
+    }
+  ]
+}

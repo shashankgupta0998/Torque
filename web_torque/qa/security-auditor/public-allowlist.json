@@ -1,0 +1,25 @@
+{
+  "_about": "Routes that are ALLOWED to have no auth dependency. Every entry needs a reason. Anything unauthenticated that is not listed here is reported as R-UNAUTH (HIGH). `path` is the full path; `*` matches one path segment. Entries with \"requires\": \"signature\" must still pass the webhook signature checks. Admin paths can never be allowlisted (enforced in code).",
+  "public": [
+    {"method": "GET",  "path": "/health", "reason": "liveness probe for the load balancer; returns a constant"},
+
+    {"method": "POST", "path": "/api/v1/auth/register", "reason": "sign-up happens before a token exists; IP rate-limited (3/min)"},
+    {"method": "POST", "path": "/api/v1/auth/login", "reason": "login happens before a token exists; IP rate-limited (5/min)"},
+    {"method": "POST", "path": "/api/v1/auth/refresh", "reason": "authenticated by the HttpOnly refresh-token cookie, not by a Bearer token"},
+    {"method": "POST", "path": "/api/v1/auth/verify-email", "reason": "email OTP verification; the OTP is the credential"},
+    {"method": "POST", "path": "/api/v1/auth/reset-password/request", "reason": "forgot-password must work logged out"},
+    {"method": "POST", "path": "/api/v1/auth/reset-password/confirm", "reason": "forgot-password must work logged out; the emailed OTP/token is the credential"},
+
+    {"method": "GET",  "path": "/api/v1/providers", "reason": "public provider discovery (SPECS: search before login); rate-limited"},
+    {"method": "GET",  "path": "/api/v1/providers/*", "reason": "public provider profile (active providers only)"},
+    {"method": "GET",  "path": "/api/v1/providers/*/services", "reason": "public service menu of an active provider"},
+    {"method": "GET",  "path": "/api/v1/providers/*/slots", "reason": "public slot availability; computed, no customer data"},
+    {"method": "GET",  "path": "/api/v1/reviews", "reason": "public published reviews of a provider or driver"},
+
+    {"method": "POST", "path": "/api/v1/webhooks/razorpay", "reason": "called by Razorpay; authenticated by HMAC signature", "requires": "signature"},
+    {"method": "POST", "path": "/api/v1/webhooks/surepass/aadhaar", "reason": "called by Surepass; authenticated by HMAC signature", "requires": "signature"},
+    {"method": "POST", "path": "/api/v1/webhooks/surepass/driver-aadhaar", "reason": "called by Surepass; authenticated by HMAC signature", "requires": "signature"},
+    {"method": "POST", "path": "/api/v1/webhooks/whatsapp", "reason": "called by Meta; authenticated by X-Hub-Signature-256", "requires": "signature"},
+    {"method": "GET",  "path": "/api/v1/webhooks/whatsapp", "reason": "Meta subscription handshake; echoes the challenge only when hub.verify_token matches"}
+  ]
+}

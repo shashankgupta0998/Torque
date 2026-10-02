@@ -1,0 +1,14 @@
+[
+ {"number": 73, "state": "OPEN", "labels": [], "title": "🤖 Daily agent digest"},
+ {"number": 70, "state": "OPEN", "labels": [{"name": "bug"}, {"name": "HITL"}], "title": "[S2] Booking cards show \"Provider #1 · Service ·\" — list API returns ids, UI expects names"},
+ {"number": 65, "state": "OPEN", "labels": [{"name": "bug"}, {"name": "AFK"}], "title": "[S3] Apply double-click navigation guard to the remaining 14 CTA call sites"},
+ {"number": 64, "state": "OPEN", "labels": [{"name": "bug"}, {"name": "HITL"}], "title": "[S3] Decide where to guard double-activation: design-system Button vs per-call-site hook"},
+ {"number": 60, "state": "CLOSED", "labels": [{"name": "bug"}, {"name": "AFK"}], "title": "[S3] Prevent double-click on CTA buttons adding two history entries"},
+ {"number": 59, "state": "OPEN", "labels": [{"name": "bug"}, {"name": "HITL"}], "title": "[S1] Resolve dashboard call to non-existent GET /reviews/me"},
+ {"number": 58, "state": "CLOSED", "labels": [{"name": "bug"}, {"name": "AFK"}], "title": "[S1] Show error state, not empty/zero, when dashboard data fails"},
+ {"number": 57, "state": "CLOSED", "labels": [{"name": "bug"}, {"name": "AFK"}], "title": "[S1] Fix customer bookings list calling non-existent GET /bookings"},
+ {"number": 21, "state": "CLOSED", "labels": [{"name": "v1.2"}, {"name": "AFK"}], "title": "MOD-026: Customer maintenance panel"},
+ {"number": 13, "state": "CLOSED", "labels": [{"name": "v1.2"}, {"name": "AFK"}], "title": "MOD-029: Expert role + RBAC + Admin portal section"},
+ {"number": 4, "state": "CLOSED", "labels": [{"name": "phase-0"}, {"name": "AFK"}], "title": "Phase 0: Tests — remaining critical flows (quotes, cancellation, driver, invoices)"},
+ {"number": 3, "state": "CLOSED", "labels": [{"name": "phase-0"}, {"name": "AFK"}], "title": "Phase 0: Tests — money & identity paths (auth, booking, payments, KYC)"}
+]

@@ -64,4 +64,6 @@ htmlcov/
 **/qa/orchestrator/orchestrator.lock
 **/qa/orchestrator/state.json
 **/qa/STOP
+**/qa/digests/
+**/qa/deploy/targets.json
 **/qa/orchestrator/history.jsonl

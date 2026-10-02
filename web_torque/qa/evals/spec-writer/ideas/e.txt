@@ -1,0 +1,1 @@
+apply the double-click navigation guard to the remaining CTA buttons that still call navigate directly
