@@ -1,0 +1,7 @@
+{
+  "daily_cap_usd": 15,
+  "est_item_usd": 6,
+  "max_open_agent_prs": 5,
+  "max_attempts": 2,
+  "lock_max_age_min": 180
+}

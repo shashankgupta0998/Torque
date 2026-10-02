@@ -59,3 +59,9 @@ htmlcov/
 **/qa/findings/
 **/qa/tickets/
 **/qa/prs/
+
+# Orchestrator runtime state (per machine)
+**/qa/orchestrator/orchestrator.lock
+**/qa/orchestrator/state.json
+**/qa/STOP
+**/qa/orchestrator/history.jsonl
