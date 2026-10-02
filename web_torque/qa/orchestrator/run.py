@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Orchestrator run loop: guards → queue → fix_and_review → record → repeat.
+"""Orchestrator run loop: guards → resolve conflicting agent PRs → queue → fix_and_review → record → repeat.
 
   python3 qa/orchestrator/run.py --dry-run          walk the loop, start nothing
   python3 qa/orchestrator/run.py [--max-items 3]    real run (one lock, budget-guarded)
@@ -17,7 +17,8 @@ import guards, work_queue  # noqa: E402
 HISTORY = os.path.join(HERE, "history.jsonl")
 
 
-def orchestrate(queue_fn, fixer_fn, guard_fn, state, max_items, dry_run, log):
+def orchestrate(queue_fn, fixer_fn, guard_fn, state, max_items, dry_run, log,
+                conflicts_fn=lambda: [], resolver_fn=None):
     """Process ready issues until the queue is empty, a guard blocks, or max_items is reached.
     queue_fn() -> rows (work_queue format) · fixer_fn(issue) -> {'ok', 'pr', 'verdict', 'cost'}
     guard_fn() -> [(ok, reason)] · state: dict mutated via guards.record_attempt
@@ -28,6 +29,20 @@ def orchestrate(queue_fn, fixer_fn, guard_fn, state, max_items, dry_run, log):
         if blocked:
             log(f"stop: {blocked[0]}")
             break
+        # 1) unblock existing agent PRs first: a conflicting PR is finished work nobody can merge
+        conflicts = [n for n in conflicts_fn() if f"pr-{n}" not in tried
+                     and state.get("issues", {}).get(f"pr-{n}", {}).get("failed_attempts", 0) < guards.CONFIG["max_attempts"]]
+        if conflicts and resolver_fn:
+            n = conflicts[0]; tried.add(f"pr-{n}")
+            if dry_run:
+                log(f"would resolve conflicts on PR #{n}")
+                results.append({"pr": n, "dry_run": True}); continue
+            log(f"resolving conflicts on PR #{n}")
+            out = resolver_fn(n)
+            fails = guards.record_attempt(state, f"pr-{n}", out["ok"])
+            log(f"PR #{n}: {'conflicts resolved' if out['ok'] else f'resolution FAILED (attempt {fails})'} · ${out.get('cost', 0):.2f}")
+            results.append({"pr": n, **out, "failed_attempts": fails}); continue
+        # 2) then new work from the queue
         ready = [r for r in queue_fn() if r["status"] == "ready" and r["issue"] not in tried]
         if not ready:
             log("stop: queue empty — nothing an agent may work on now")
@@ -62,6 +77,20 @@ def real_fixer(issue):
             "cost": round(cost, 2), "tail": p.stdout.strip().splitlines()[-3:]}
 
 
+def real_conflicts():
+    prs = json.loads(subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
+                                     "number,headRefName,mergeable"], capture_output=True, text=True, check=True).stdout)
+    return [p["number"] for p in prs if p["headRefName"].startswith("fix/") and p["mergeable"] == "CONFLICTING"]
+
+
+def real_resolver(pr):
+    spent_before = guards.sum_costs(guards.cost_records(), dt.date.today())
+    p = subprocess.run([os.path.join(QA, "resolve_conflicts.sh"), str(pr)], capture_output=True, text=True)
+    cost = guards.sum_costs(guards.cost_records(), dt.date.today()) - spent_before
+    return {"ok": p.returncode == 0 and f"RESOLVED={pr}" in p.stdout, "cost": round(cost, 2),
+            "tail": p.stdout.strip().splitlines()[-3:]}
+
+
 def real_guards():
     return [g for g in guards.check_all(take_lock=False) if not g[1].startswith("lock:")]   # lock is held by us
 
@@ -82,7 +111,7 @@ def main():
     try:
         state = json.load(open(guards.STATE)) if os.path.exists(guards.STATE) else {"issues": {}}
         results = orchestrate(lambda: work_queue.classify(*work_queue.fetch(), state), real_fixer, real_guards,
-                              state, max_items, dry, log)
+                              state, max_items, dry, log, conflicts_fn=real_conflicts, resolver_fn=real_resolver)
         if not dry:
             json.dump(state, open(guards.STATE, "w"), indent=1)
             with open(HISTORY, "a") as h:

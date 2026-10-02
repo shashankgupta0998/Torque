@@ -26,8 +26,15 @@ class World:
         if self.stop_after is not None and len(self.calls) >= self.stop_after:
             g.append((False, "kill switch: qa/STOP exists"))
         return g
-    def run(self, state, max_items=10, dry=False):
-        return orchestrate(self.queue(state), self.fixer, self.guards, state, max_items, dry, self.logs.append)
+    def run(self, state, max_items=10, dry=False, conflicts=(), resolve_fails=()):
+        self.conflicts, self.resolved = list(conflicts), []
+        def conflicts_fn(): return [n for n in self.conflicts if n not in self.resolved]
+        def resolver(n):
+            self.calls.append(f"pr-{n}"); self.spent += 1
+            if n in resolve_fails: return {"ok": False, "cost": 1}
+            self.resolved.append(n); return {"ok": True, "cost": 1}
+        return orchestrate(self.queue(state), self.fixer, self.guards, state, max_items, dry, self.logs.append,
+                           conflicts_fn=conflicts_fn, resolver_fn=resolver)
 
 def test_severity_order_and_success():
     w, st = World(), {}
@@ -66,6 +73,19 @@ def test_dry_run_starts_nothing():
     w, st = World(), {}
     res = w.run(st, max_items=5, dry=True)
     assert w.calls == [] and st == {} and [r["issue"] for r in res] == [2, 3, 1]
+
+def test_conflicts_resolved_before_new_work():
+    w = World()
+    w.run({}, conflicts=[62])
+    assert w.calls[0] == "pr-62" and w.calls[1:] == [2, 3, 1], f"unblock first, then queue: {w.calls}"
+
+def test_failed_resolution_gives_up_after_max_attempts():
+    w, st = World(), {}
+    w.run(st, conflicts=[62], resolve_fails={62})
+    w.run(st, conflicts=[62], resolve_fails={62})
+    w.run(st, conflicts=[62], resolve_fails={62})
+    assert w.calls.count("pr-62") == 2, "2 failed resolutions → left for a human, never retried"
+    assert st["issues"]["pr-62"]["failed_attempts"] == 2
 
 if __name__ == "__main__":
     tests = [t for n, t in sorted(globals().items()) if n.startswith("test_")]

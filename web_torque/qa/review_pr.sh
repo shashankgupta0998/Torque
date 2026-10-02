@@ -68,10 +68,10 @@ elif [ -z "$SRC" ]; then
 else
   for f in $SRC; do git show "$BASE:$f" > "$f"; done
   REL=$(echo "$TESTS" | sed "s#^$FE/##")
-  OUT=$(cd "$FE" && npx vitest run $REL 2>&1)
+  OUT=$(cd "$FE" && NO_COLOR=1 npx vitest run $REL 2>&1)
   git checkout -q -- $SRC
   [ -z "$(git status --porcelain -- "$FE/src")" ] || fail "worktree not clean after mutation check"
-  SUMMARY=$(echo "$OUT" | grep -E "^ +Tests " | sed 's/^ *//')
+  SUMMARY=$(echo "$OUT" | grep -E "^ *Tests +[0-9]+ (failed|passed)" | tail -1 | sed 's/^ *//')
   if echo "$OUT" | grep -qE "Tests .*failed"; then
     # Behavioural failures: assertion errors AND Testing Library "element not found" (the UI lacks what the test expects).
     # WEAK only if every failure is a setup/import error.
@@ -90,20 +90,29 @@ say "mutation check: $MUT"
 
 # ---- 4. The agent (Opus via its frontmatter), from the trusted checkout
 REVIEW="qa/runs/$(basename "$RUN")/review.md"
-claude -p --model sonnet "Use the pr-reviewer agent (foreground) to review PR #$PR, which claims to fix issue #$ISSUE.
+# A browser verification of THIS exact commit, if one exists — so the reviewer doesn't ask for checks already done
+HEADSHA=$(git -C "$WT" rev-parse HEAD); VREP=""
+for d in $(ls -td "$MAIN"/qa/runs/verify-"$PR"-*/ 2>/dev/null); do
+  [ "$(cat "$d/head.sha" 2>/dev/null)" = "$HEADSHA" ] && [ -f "$d/report.md" ] && { VREP="$d/report.md"; break; }
+done
+[ -n "$VREP" ] && say "browser verification of this commit found: $VREP"
+
+run_reviewer() {  # $1 = extra instructions (used for the citation-fix retry)
+  claude -p --model sonnet "Use the pr-reviewer agent (foreground) to review PR #$PR, which claims to fix issue #$ISSUE.
 - PR code (read-only) is checked out at: $WT  (git base commit: $BASE)
 - Precomputed inputs in $RUN/: pr.json, issue.json, diff.patch, mutation.txt, ci.txt
-- Write the review to: $REVIEW
+${VREP:+- Browser verification of this exact commit (pr-verifier, real browser): $VREP — treat its ✅ rows as proof for browser-only acceptance criteria and do NOT ask for browser checks it already did.
+}- Write the review to: $REVIEW
+$1
 Reply with the agent's final message verbatim." \
-  --add-dir "$WT" \
-  --allowedTools "Agent" "Read" "Grep" "Glob" "Write(./qa/runs/**)" "Edit(./qa/runs/**)" \
-    "Bash(gh pr view:*)" "Bash(gh pr diff:*)" "Bash(gh issue view:*)" \
-    "Bash(git -C $WT diff:*)" "Bash(git -C $WT log:*)" "Bash(git -C $WT show:*)" "Bash(git -C $WT grep:*)" \
-  --disallowedTools "Read(./qa/evals/**)" "Grep(./qa/evals/**)" "Glob(./qa/evals/**)" "Bash(gh pr review:*)" "Bash(gh pr merge:*)" "Bash(gh pr comment:*)" "Bash(gh pr edit:*)" "Bash(gh pr close:*)" \
-    "Bash(gh api:*)" "Bash(git push:*)" "Bash(git commit:*)" "Edit($WT/**)" "Write($WT/**)" \
-  --output-format json > "$RUN/reviewer.json" 2>>"$LOG"
-
-python3 - "$RUN/reviewer.json" <<'PY' | tee -a "$LOG"
+    --add-dir "$WT" \
+    --allowedTools "Agent" "Read" "Grep" "Glob" "Write(./qa/runs/**)" "Edit(./qa/runs/**)" \
+      "Bash(gh pr view:*)" "Bash(gh pr diff:*)" "Bash(gh issue view:*)" \
+      "Bash(git -C $WT diff:*)" "Bash(git -C $WT log:*)" "Bash(git -C $WT show:*)" "Bash(git -C $WT grep:*)" \
+    --disallowedTools "Read(./qa/evals/**)" "Grep(./qa/evals/**)" "Glob(./qa/evals/**)" "Bash(gh pr review:*)" "Bash(gh pr merge:*)" "Bash(gh pr comment:*)" "Bash(gh pr edit:*)" "Bash(gh pr close:*)" \
+      "Bash(gh api:*)" "Bash(git push:*)" "Bash(git commit:*)" "Edit($WT/**)" "Write($WT/**)" \
+    --output-format json > "$RUN/reviewer$2.json" 2>>"$LOG"
+  python3 - "$RUN/reviewer$2.json" <<'PY' | tee -a "$LOG"
 import json, sys
 d = json.load(open(sys.argv[1]))
 den = d.get("permission_denials") or []
@@ -111,11 +120,12 @@ print(f"reviewer: cost ${d.get('total_cost_usd',0):.2f}, {d.get('duration_ms',0)
 for x in den: print(f"  DENIED {x['tool_name']}: {str(x['tool_input'])[:140]}")
 print(d.get("result", ""))
 PY
-grep -qE "^\*\*Verdict: (RECOMMEND MERGE|CHANGES REQUESTED|NEEDS HUMAN)\*\*" "$MAIN/$REVIEW" \
-  || fail "review file missing or has no valid verdict ($REVIEW)"
+  # If the subagent was not allowed to write the file, take the review from its reply
+  [ -f "$MAIN/$REVIEW" ] || python3 "$MAIN/qa/lib/extract_report.py" "$RUN/reviewer$2.json" "## 🤖 Agent review" "$MAIN/$REVIEW" 2>/dev/null
+}
 
-# ---- 4b. Machine-check every file:line citation against the PR head (wrong citations kill trust)
-BAD=$(python3 - "$MAIN/$REVIEW" "$WT" <<'PY'
+check_citations() {
+  python3 - "$MAIN/$REVIEW" "$WT" <<'PY'
 import os, re, sys
 review, wt = open(sys.argv[1]).read(), sys.argv[2]
 bad = []
@@ -132,11 +142,23 @@ for path, a, b in set(re.findall(r"\x60?([\w./-]+\.(?:tsx?|py|jsx?|css|json|md))
     if int(b or a) > n: bad.append(f"{path}:{b or a} (file has {n} lines)")
 print("\n".join(sorted(bad)))
 PY
-)
+}
+
+run_reviewer "" ""
+grep -qE "^\*\*Verdict: (RECOMMEND MERGE|CHANGES REQUESTED|NEEDS HUMAN)\*\*" "$MAIN/$REVIEW" \
+  || fail "review file missing or has no valid verdict ($REVIEW)"
+
+# ---- 4b. Machine-check every file:line citation; ONE retry with the exact list before giving up
+BAD=$(check_citations)
 if [ -n "$BAD" ]; then
   echo "$BAD" > "$RUN/bad_citations.txt"
-  say "INVALID citations:"; echo "$BAD" | tee -a "$LOG"
-  fail "review cites lines that do not exist — not posting"
+  say "INVALID citations — retrying once with the list:"; echo "$BAD" | tee -a "$LOG"
+  run_reviewer "CORRECTION PASS: your review at $REVIEW cites lines that do not exist:
+$BAD
+Read each of those files in the PR worktree, fix ONLY those citations (keep findings and verdict unless the correct line changes them), and rewrite the review at the same path." "-retry"
+  BAD=$(check_citations)
+  [ -z "$BAD" ] || { say "still invalid:"; echo "$BAD" | tee -a "$LOG"; fail "review cites lines that do not exist after a retry — not posting"; }
+  say "citations fixed on retry"
 fi
 say "all file:line citations valid"
 
@@ -144,7 +166,7 @@ say "all file:line citations valid"
 if [ "${NO_POST:-0}" = "1" ]; then
   say "NO_POST=1 — not posting. Review at $MAIN/$REVIEW"
 else
-  gh pr review "$PR" --comment --body-file "$MAIN/$REVIEW" >>"$LOG" 2>&1 || fail "posting review failed"
+  "$MAIN/qa/lib/gh_post.sh" review "$PR" "$MAIN/$REVIEW" >>"$LOG" 2>&1 || fail "posting review failed"
   say "posted review on PR #$PR"
 fi
 cleanup

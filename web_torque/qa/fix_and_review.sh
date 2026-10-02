@@ -88,8 +88,8 @@ URL=$(cd "$WT" && gh pr create --draft --base main --head "$BRANCH" \
       --title "fix: $(gh issue view "$N" --json title -q .title | sed -E 's/^\[S[0-9]\] *//') (#$N)" --body-file pr-body.tmp 2>>"$LOG")
 rm -f "$WT/pr-body.tmp"
 [ -n "$URL" ] || { say "gh pr create failed"; exit 1; }
-gh pr review "${URL##*/}" --comment --body-file "$REVIEW" >>"$LOG" 2>&1 && say "posted final review on $URL"
-[ -n "$VREPORT" ] && [ -f "$VREPORT" ] && gh pr comment "${URL##*/}" --body-file "$VREPORT" >>"$LOG" 2>&1 && say "posted browser verification on $URL"
+"$MAIN/qa/lib/gh_post.sh" review "${URL##*/}" "$REVIEW" >>"$LOG" 2>&1 && say "posted final review on $URL"
+[ -n "$VREPORT" ] && [ -f "$VREPORT" ] && "$MAIN/qa/lib/gh_post.sh" comment "${URL##*/}" "$VREPORT" >>"$LOG" 2>&1 && say "posted browser verification on $URL"
 notify "$FINAL" "draft PR ${URL##*/} ready for you"
 say "DONE: $URL — $FINAL"
 echo "PR=$URL"
