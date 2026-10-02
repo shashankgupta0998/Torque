@@ -25,7 +25,7 @@ function BookingListContent({
   const [page, setPage] = useState(1)
   const limit = 10
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['bookings', tab, page],
     queryFn: () => getBookings({ page, limit }),
   })
@@ -40,6 +40,18 @@ function BookingListContent({
             <Skeleton variant="text" lines={3} />
           </div>
         ))}
+      </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <div role="alert">
+        <EmptyState
+          title="Could not load your bookings"
+          description="Something went wrong while fetching your bookings."
+          action={{ label: 'Retry', onClick: () => void refetch() }}
+        />
       </div>
     )
   }
