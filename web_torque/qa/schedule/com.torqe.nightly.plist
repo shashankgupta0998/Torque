@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.torqe.nightly</string>
+  <key>ProgramArguments</key>
+  <array>
+    <!-- caffeinate -i: keep the Mac from idle-sleeping for the whole chain. A 03:00 job on battery otherwise
+         runs inside ~5 s DarkWake windows and gets frozen mid-run. (Lid closed on battery still sleeps — plug in.) -->
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+    <string>/bin/bash</string>
+    <string>__WEB_TORQUE__/qa/schedule/nightly.sh</string>
+  </array>
+  <key>WorkingDirectory</key><string>__WEB_TORQUE__</string>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/torqe-nightly.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/torqe-nightly.log</string>
+</dict>
+</plist>

@@ -65,3 +65,7 @@ htmlcov/
 **/qa/orchestrator/state.json
 **/qa/STOP
 **/qa/orchestrator/history.jsonl
+
+# Local digest copies (the GitHub digest issue is the record)
+**/qa/digests/
+**/qa/orchestrator/app-started.pids
