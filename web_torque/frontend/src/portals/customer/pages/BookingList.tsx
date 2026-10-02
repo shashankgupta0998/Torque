@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useSingleNavigate } from '@/hooks/useSingleNavigate'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays } from 'lucide-react'
 import { Card, StatusBadge, Tabs, Skeleton, EmptyState, Button } from '@/design-system'
@@ -21,7 +21,7 @@ function BookingListContent({
   statuses: BookingStatus[]
   tab: string
 }) {
-  const navigate = useNavigate()
+  const navigate = useSingleNavigate()
   const [page, setPage] = useState(1)
   const limit = 10
 

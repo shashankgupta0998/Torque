@@ -7,11 +7,52 @@ import { getBookings } from '@/services/bookings'
 import { getVehicles } from '@/services/customers'
 import { getMyReviews } from '@/services/reviews'
 
+const navigateMock = vi.fn()
+vi.mock('react-router-dom', async (orig) => ({
+  ...(await orig<typeof import('react-router-dom')>()),
+  useNavigate: () => navigateMock,
+}))
 vi.mock('@/services/bookings', () => ({ getBookings: vi.fn() }))
 vi.mock('@/services/customers', () => ({ getVehicles: vi.fn() }))
 vi.mock('@/services/reviews', () => ({ getMyReviews: vi.fn() }))
 
 const emptyPage = { items: [], total: 0, page: 1, limit: 5, pages: 0 }
+
+describe('Dashboard CTA buttons', () => {
+  beforeEach(() => {
+    navigateMock.mockClear()
+    vi.mocked(getBookings).mockReset()
+    vi.mocked(getVehicles).mockReset()
+    vi.mocked(getMyReviews).mockReset()
+    vi.mocked(getBookings).mockResolvedValue(emptyPage)
+    vi.mocked(getVehicles).mockResolvedValue([])
+    vi.mocked(getMyReviews).mockResolvedValue([])
+  })
+
+  it('navigates once on a single click', async () => {
+    renderWithProviders(<Dashboard />)
+    await userEvent.click(screen.getByRole('button', { name: /add vehicle/i }))
+    expect(navigateMock).toHaveBeenCalledTimes(1)
+    expect(navigateMock).toHaveBeenCalledWith('/customer/vehicles')
+  })
+
+  it.each([
+    ['Book a Service', '/customer/search'],
+    ['Add Vehicle', '/customer/vehicles'],
+  ])('double-click on %s pushes a single history entry', async (name, path) => {
+    renderWithProviders(<Dashboard />)
+    await userEvent.dblClick(screen.getByRole('button', { name: new RegExp(name, 'i') }))
+    expect(navigateMock).toHaveBeenCalledTimes(1)
+    expect(navigateMock).toHaveBeenCalledWith(path)
+  })
+
+  it('double-click on empty-state Find a Provider pushes a single history entry', async () => {
+    renderWithProviders(<Dashboard />)
+    await userEvent.dblClick(await screen.findByRole('button', { name: /find a provider/i }))
+    expect(navigateMock).toHaveBeenCalledTimes(1)
+    expect(navigateMock).toHaveBeenCalledWith('/customer/search')
+  })
+})
 
 describe('Customer Dashboard failure handling', () => {
   beforeEach(() => {
