@@ -42,6 +42,7 @@ PY
   FILES=$(python3 -c "import json,sys; print('\n'.join(f['path'] for f in json.load(open(sys.argv[1]))['files']))" "$RUN/pr.json")
   git -C "$REPO" fetch -q origin main "$HEAD" || fail "git fetch failed"
 fi
+git -C "$REPO" rev-parse "$HEAD_REF" > "$RUN/head.sha"   # lets the reviewer match this report to the exact commit
 gh issue view "$ISSUE" --json number,title,body > "$RUN/issue.json" 2>>"$LOG" || fail "cannot read issue #$ISSUE"
 if echo "$FILES" | grep -qE '^web_torque/(app|migrations)/'; then
   fail "PR changes backend code — previews only support frontend changes for now (needs a per-PR API)"
@@ -178,7 +179,7 @@ if [ "$VERDICT" != "$PROOF" ]; then
   fi
 fi
 if [ "${NO_POST:-0}" = "1" ]; then say "NO_POST — report at $REPORT"
-else gh pr comment "$PR" --body-file "$REPORT" >>"$LOG" 2>&1 && say "posted on PR #$PR"; fi
+else "$MAIN/qa/lib/gh_post.sh" comment "$PR" "$REPORT" >>"$LOG" 2>&1 && say "posted on PR #$PR"; fi
 say "DONE: $VERDICT"
 echo "VERDICT=$VERDICT"
 echo "REPORT=$REPORT"
