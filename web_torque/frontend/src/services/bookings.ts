@@ -110,14 +110,16 @@ export function mapPaginated<T>(raw: BackendPaginated<T>): PaginatedResponse<T> 
 
 /**
  * List bookings for the authenticated user with optional filters.
- * GET /bookings
+ * GET /customers/me/bookings (backend names the page size `page_size`)
  */
 export async function getBookings(
   params?: BookingListParams,
 ): Promise<PaginatedResponse<Booking>> {
-  const { data } = await api.get<BackendPaginated<Booking>>("/bookings", {
-    params,
-  });
+  const { limit, ...rest } = params ?? {};
+  const { data } = await api.get<BackendPaginated<Booking>>(
+    "/customers/me/bookings",
+    { params: limit === undefined ? rest : { ...rest, page_size: limit } },
+  );
   return mapPaginated(data);
 }
 
