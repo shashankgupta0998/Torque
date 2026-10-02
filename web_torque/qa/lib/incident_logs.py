@@ -109,7 +109,7 @@ TB_START = re.compile(r"Traceback \(most recent call last\):\s*$")
 FRAME = re.compile(r'^\s*File "([^"]+)", line (\d+), in (.+?)\s*$')
 CHAIN = re.compile(r"The above exception was the direct cause|During handling of the above exception")
 EXC_LINE = re.compile(r"^([A-Za-z_][\w.]*)(?::\s?(.*))?$")
-_DECOR = re.compile(r"^\s*[|+][\s|+-]*")          # exception-group gutter:  "  | " / "  +-+---"
+_DECOR = re.compile(r"^\s*(?:\+-[-+\s\d]*$|[|+] ?)")   # exception-group gutter "  | " / "  +-+--- 1 ---" — keeps the indent after it
 
 
 def rel_frame(path):

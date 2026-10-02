@@ -163,6 +163,8 @@ root = app({"deploy/prod.env": text, "tests/test_x.py": f'API_TOKEN = "{FAKE_GEN
 scan = sc.scan_secrets(root, files=["deploy/prod.env", "tests/test_x.py", "node_modules/x/k.js", "missing.txt"])
 assert len(scan) == 4 and all(x["raw"] not in x["detail"] and x["raw"] not in x["title"] for x in scan)                # never printed in full
 assert [x["severity"] for x in scan if x["file"].startswith("tests/")] == ["LOW"]                                      # fixtures are LOW
+root2 = app({"qa/lib/test_redact.py": f'k = "{FAKE_RZP}"\n'})
+assert [x["severity"] for x in sc.scan_secrets(root2, files=["qa/lib/test_redact.py"])] == ["MEDIUM"]                   # provider-format key in a test_*.py: demoted, not dropped
 assert not any(x["file"].startswith("node_modules") for x in scan)
 raw = [x["raw"] for x in scan]
 

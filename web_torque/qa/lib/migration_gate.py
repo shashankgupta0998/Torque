@@ -92,7 +92,8 @@ def bad_citations(text, wt, prefix="web_torque"):
         cands = [os.path.join(wt, path), os.path.join(wt, prefix, path)]
         found = [c for c in cands if os.path.isfile(c)]
         if not found:
-            found = [os.path.join(r, f) for r, _, fs in os.walk(os.path.join(wt, prefix)) if "node_modules" not in r and "/." not in r
+            top = os.path.join(wt, prefix)          # skip node_modules / dot-dirs INSIDE the tree (the tree itself may live under .claude/)
+            found = [os.path.join(r, f) for r, _, fs in os.walk(top) if not re.search(r"(^|/)(node_modules|\.[^/]+)(/|$)", os.path.relpath(r, top))
                      for f in fs if os.path.join(r, f).endswith("/" + path)][:1]
         if not found:
             bad.append(f"{path}:{a} (file not found)"); continue

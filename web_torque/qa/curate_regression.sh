@@ -91,7 +91,9 @@ python3 - "$RUN" "${EVIDENCE:-}" <<'PY'      # original.json = union of dry-run,
 import json, os, sys
 run, ev = sys.argv[1], sys.argv[2]
 out = {a["name"]: a for a in json.load(open(os.path.join(run, "dryrun.json")))["assertions"]}
-for p in (os.path.join(run, "original", "result.json"), os.path.join(ev, "judge-pr", "result.json") if ev else ""):
+same = lambda a, b: os.path.exists(a) and os.path.exists(b) and open(a, "rb").read() == open(b, "rb").read()
+# the verify run's PR-side assertions count only if that run judged THIS exact spec
+for p in (os.path.join(run, "original", "result.json"), os.path.join(ev, "judge-pr", "result.json") if ev and same(os.path.join(ev, "spec.cjs"), os.path.join(run, "candidate.cjs")) else ""):
     try:
         for a in json.load(open(p))["runs"][0].get("assertions", []):
             out.setdefault(a["name"], {"name": a["name"], "expected": a.get("expected")})
@@ -126,7 +128,7 @@ else
 - Issue: $RUN/issue.json${EVIDENCE:+ · verification report: $EVIDENCE/report.md · the fix: $EVIDENCE/diff.patch}
 - If you PROMOTE: the id is $NEW_ID and the file is qa/browser/regression/specs/$NEW_ID.cjs. If you MERGE INTO <id>: edit qa/browser/regression/specs/<id>.cjs. If you REJECT: change nothing.
 $( [ "$APP" = up ] && echo "- Harness (the ONLY command you may run; the app = current main is at $BASE_URL): $HCMD" || echo "- The app is NOT running: do not run anything, and do not claim any harness result. The runner will not promote your spec until it has run the gate." )
-Reply with the agent's final message verbatim, including the full '## 🧪 Regression curation' report." \
+Reply with the agent's final message verbatim (plain markdown — no blockquote, no code fence), including the full '## 🧪 Regression curation' report." \
     --agents "$RUN/agents.json" \
     --allowedTools "Agent" "Read" "Grep" "Glob" "Write(./qa/browser/regression/specs/**)" "Edit(./qa/browser/regression/specs/**)" "Bash(node $H:*)" \
     --disallowedTools "Read(./qa/evals/**)" "Grep(./qa/evals/**)" "Glob(./qa/evals/**)" "Read(/$MAIN/qa/evals/**)" "Grep(/$MAIN/qa/evals/**)" "Glob(/$MAIN/qa/evals/**)" \
@@ -145,6 +147,8 @@ for x in den: print(f"  DENIED {x['tool_name']}: {str(x['tool_input'])[:140]}")
 PY
 REPORT="$RUN/report.md"
 python3 "$LIB/extract_report.py" "$RUN/curator.json" "## 🧪 Regression curation" "$REPORT" || fail "agent returned no curation report"
+python3 -c "import sys; sys.path.insert(0, sys.argv[2]); import regression_spec as rs; t = open(sys.argv[1]).read(); open(sys.argv[1], 'w').write(rs.unquote(t))" "$REPORT" "$LIB"
+mkdir -p "$RUN/agent-files"; cp "$WQ/specs/"*.cjs "$RUN/agent-files/" 2>/dev/null     # keep whatever the agent wrote, whatever happens next
 
 # ---- 6. Independent checks — the agent's word is not enough
 # what the agent changed = worktree vs the staged baseline (modified/deleted) + new files; nobody else writes in this worktree

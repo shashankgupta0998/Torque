@@ -86,6 +86,13 @@ def test_citations_must_exist():
         assert bad_citations(text, d) == []
         assert bad_citations("`migrations/versions/018_x.py:31`", d) == ["migrations/versions/018_x.py:31 (file has 30 lines)"]
         assert bad_citations("`app/models/ghost.py:3`", d) == ["app/models/ghost.py:3 (file not found)"]
+    with tempfile.TemporaryDirectory() as d:          # real layout: the PR worktree lives under .claude/worktrees/ (eval A run 1)
+        wt = f"{d}/.claude/worktrees/migration-x"
+        os.makedirs(f"{wt}/web_torque/migrations/versions"); os.makedirs(f"{wt}/web_torque/node_modules/x")
+        open(f"{wt}/web_torque/migrations/versions/018_x.py", "w").write("a\n" * 30)
+        open(f"{wt}/web_torque/node_modules/x/only_here.py", "w").write("a\n" * 30)
+        assert bad_citations("`018_x.py:29`", wt) == [], "bare file name resolved even when the worktree path contains a dot-dir"
+        assert bad_citations("`only_here.py:1`", wt) == ["only_here.py:1 (file not found)"], "node_modules is still skipped"
 
 
 if __name__ == "__main__":

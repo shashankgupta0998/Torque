@@ -32,8 +32,12 @@ def citations(text):
     out = []
     for line in text.splitlines():
         for m in re.finditer(r"`([\w./-]+\.(?:log|json|txt)):(\d+)`", line):
-            qm = re.search(r"[\"“]([^\"”]{6,})[\"”]", line[m.end():])
-            out.append((m.group(1), int(m.group(2)), qm.group(1) if qm else None))
+            # the quote runs from the first " to the LAST " that is followed by " — " or the end of the line, so log lines
+            # that contain quotes themselves (access logs, JSON) can be quoted; \" inside it means a literal "
+            qm = re.match(r"\s*(?:[—–-]+\s*)?[\"“](.{6,}?)(?<!\\)[\"”](?=\s+(?:[—–-]\s|and\s|`)|\s*[,;.]?\s*$|[,;])", line[m.end():])
+            if not qm:
+                qm = re.match(r"\s*(?:[—–-]+\s*)?[\"“](.{6,})[\"”]", line[m.end():])
+            out.append((m.group(1), int(m.group(2)), qm.group(1).replace('\\"', '"') if qm else None))
     return out
 
 
@@ -64,6 +68,7 @@ def check_report(text, summary, bundle_dir):
 
     valid = 0
     for f, n, quote in citations(text):
+        f = re.sub(r"^.*?(?:^|/)bundle/", "", f).removeprefix("./")   # ".../bundle/logs/api.log" → "logs/api.log"
         path = os.path.normpath(os.path.join(bundle_dir, f))
         if not path.startswith(os.path.normpath(bundle_dir) + os.sep) or not os.path.isfile(path):
             bad.append(f"cites `{f}:{n}` — no such file in the bundle"); continue

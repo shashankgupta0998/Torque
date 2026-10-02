@@ -103,8 +103,9 @@ def check(text, metrics, runs_dir, root):
             if not os.path.isdir(os.path.join(runs_dir, os.path.basename(c.rstrip("/")))): bad.append(f"{tag}: cited run `{c}` does not exist in the runs directory")
         if not cited and any(a["sample_runs"] for a in flagged.get(r["agent"], [])):
             bad.append(f"{tag}: cites no run directory — the anomaly lists sample runs; read one and cite it in backticks")
-        files = [c.split(":")[0] for c in re.findall(r"`([^`\n]+)`", r["fields"].get("Change", "")) if re.search(r"\.(md|sh|py|json|cjs|ts|tsx)(:\d+)?$", c)]
-        exist = [f for f in files if any(os.path.isfile(os.path.join(root, p)) for p in (f, re.sub(r"^web_torque/", "", f)))]
+        # a file that exists, or an existing directory written with a trailing / (where a NEW file, e.g. an eval case, goes)
+        files = [c.split(":")[0] for c in re.findall(r"`([^`\n]+)`", r["fields"].get("Change", "")) if re.search(r"\.(md|sh|py|json|cjs|ts|tsx)(:\d+)?$|/$", c)]
+        exist = [f for f in files if any((os.path.isdir if f.endswith("/") else os.path.isfile)(os.path.join(root, p)) for p in (f, re.sub(r"^web_torque/", "", f)))]
         if r["fields"].get("Change") and not exist:
             bad.append(f"{tag}: Change names no existing file in backticks (found: {', '.join(files) or 'none'})")
     pool = pools(metrics)

@@ -1,0 +1,7 @@
+{
+  "mode": "report",
+  "release_head": "017",
+  "action": "report",
+  "detail": "the database is at revision 018, which this release does not contain \u2014 the database is AHEAD of this code \u2014 NOT touched on this target; on an 'apply' target this stops the deploy",
+  "pending": []
+}

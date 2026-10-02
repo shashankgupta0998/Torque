@@ -8,13 +8,16 @@ Tests: python3 qa/lib/test_deploy_redact.py
 import json, os, re
 
 SECRET_NAMES = r"pass(?:word|wd)?|secret|token|api[_-]?key|authorization|encryption[_-]?key|jwt[_-]?secret[_-]?key|dsn|otp|cookie"
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 RULES = [
+    # pydantic echoes the offending value of a setting in its errors (input_value='<the secret>') — never pass it on
+    (re.compile(r"(input_value=)(\"[^\"]*\"|'[^']*'|[^\s,\]\"']+)"), r"\1[REDACTED]"),
     # scheme://user:password@host → drop the credentials, keep host/db (useful for diagnosis)
     (re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^\s/:@]+:[^\s/@]+@"), r"\1[REDACTED_CREDENTIALS]@"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"), "[REDACTED_TOKEN]"),
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED_TOKEN]"),
     # NAME=value / "name": "value" / name: value  for secret-looking names — keep the name, drop the value
-    (re.compile(r"(?i)([\"']?\b[\w-]*(?:" + SECRET_NAMES + r")[\w-]*[\"']?\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&)}\]]+)"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)([\"']?\b[\w-]*(?:" + SECRET_NAMES + r")[\w-]*[\"']?\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&)}\]\"']+)"), r"\1[REDACTED]"),        # unquoted values stop at a quote: keeps JSON valid
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b"), "[REDACTED_EMAIL]"),
     # Aadhaar: 12 digits, optionally grouped 4-4-4 (before phones: a phone regex would eat part of it)
     (re.compile(r"(?<![\dA-Za-z])\d{4}[ -]?\d{4}[ -]?\d{4}(?![\dA-Za-z])"), "[REDACTED_AADHAAR]"),
@@ -26,6 +29,7 @@ LONG = re.compile(r"(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+_=-]{32,}(?![A-Za-z0-9+/_=-]
 
 
 def redact(text):
+    text = ANSI.sub("", text)                            # colour codes from tracebacks: noise for a reader, and they split tokens
     for pat, repl in RULES:
         text = pat.sub(repl, text)
     def long_secret(m):

@@ -25,7 +25,7 @@ FIELDS = ("Finding", "Candidates", "Status", "Where", "Request", "Steps", "Expec
 CITE = re.compile(r"`?((?:[\w.\-]+/)*[\w.\-]+\.(?:py|json|md|example|tsx?|jsx?|sh|ini|txt|ya?ml|toml|cfg|env)):(\d+)")
 BLOCK = re.compile(r"^### \[(BUG|FEAT)\] (S[123]) — (.+)$", re.M)
 ROW = re.compile(r"^\|\s*(C\d+)\s*\|\s*([A-Z]+)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*(.*?)\s*\|\s*$", re.M)
-REQUEST = re.compile(r"^(GET|POST|PUT|PATCH|DELETE) (/\S*) as (\w+)\b")
+REQUEST = re.compile(r"^(GET|POST|PUT|PATCH|DELETE) (/\S*)(?: [^\n]*?)? as (?:an? )?(anonymous|customer|provider|driver|admin|expert)\b")
 
 
 def parse_verdicts(text: str) -> list[dict]:
@@ -49,9 +49,18 @@ def cited(text: str) -> list[tuple[str, int]]:
 
 
 def missing_citations(text: str, root: str) -> list[str]:
-    bad = []
+    bad, index = [], None
     for f, n in cited(text):
         p = os.path.join(root, f)
+        if not os.path.isfile(p) and "/" not in f:                       # bare `bookings.py:100` — accept when the basename is unique in the app
+            if index is None:
+                index = {}
+                for d, dirs, files in os.walk(root):
+                    dirs[:] = [x for x in dirs if x not in ("node_modules", ".git", ".venv", "runs", "__pycache__")]
+                    for x in files: index.setdefault(x, []).append(os.path.join(d, x))
+            hits = index.get(f, [])
+            if len(hits) == 1: p = hits[0]
+            elif len(hits) > 1: bad.append(f"{f}:{n} — ambiguous file name ({len(hits)} files), cite the path"); continue
         if not os.path.isfile(p): bad.append(f"{f}:{n} — file does not exist"); continue
         lines = sum(1 for _ in open(p, errors="replace"))
         if n < 1 or n > lines: bad.append(f"{f}:{n} — file has only {lines} lines")

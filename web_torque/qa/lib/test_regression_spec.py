@@ -101,6 +101,8 @@ def test_parse_report():
     m = rs.parse_report(REPORT.replace("**Decision: PROMOTE**", "**Decision: MERGE INTO issue-60-double-click-back**"))
     assert (m["decision"], m["target"]) == ("MERGE", "issue-60-double-click-back")
     assert rs.parse_report("I think we should promote it.")["decision"] is None
+    quoted = "\n".join("> " + l if l else ">" for l in REPORT.splitlines())
+    assert rs.parse_report(quoted) == r, "a report relayed as a blockquote parses the same"
 
 SIG_EMPTY = []
 SIG_SAME = [{"id": "issue-60-double-click-back", "verdict": "same-issue"}]

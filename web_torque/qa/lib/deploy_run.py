@@ -42,6 +42,7 @@ class Ops:
         self.stage = os.path.join(t["build_dir"], self.release) if self.release else None
         self.migration_mode = t["migrations"]
         self.static_py = os.path.join(LIB, "deploy_static.py")
+        self.live = None
         self.failed_logs, self.health_log, self.pending, self.head, self.build_log = {}, [], [], None, os.path.join(run_dir, "build.log")
 
     # ---- plumbing
@@ -193,6 +194,7 @@ class Ops:
     # ---- 5/6. switch + restart
     def switch(self, rid):
         rc, _, err = self.on_target(T.c_switch(self.t, rid))
+        if rc == 0: self.live = rid
         return step(rc == 0, f"current → releases/{rid}" if rc == 0 else f"could not move the symlink: {err.strip()[:120]}")
 
     def restart(self, rid):
@@ -202,7 +204,7 @@ class Ops:
             return step(rc == 0, "systemd restarted the API, web server reloaded" if rc == 0 else f"restart failed: {(out + err).strip()[:160]}")
         self.stop_local()
         drill = self.drill if rid == self.release else None        # a drill only ever breaks the NEW release
-        env = dict(os.environ)
+        env = {**os.environ, "NO_COLOR": "1", "PYTHON_COLORS": "0"}
         if drill == "health":
             env["JWT_SECRET_KEY"] = ""                              # the app refuses to start without a real secret
         web = T.local_web_argv(self.t, rid, self.static_py, sys.executable)
@@ -263,6 +265,7 @@ class Ops:
     # ---- 7/8. health + smoke
     def health(self):
         h, last = self.t["health"], "?"
+        self.health_log.append(f"--- health check of releases/{self.live}")
         for i in range(1, int(h["retries"]) + 1):
             rc, out, _ = self.on_target(T.c_health(self.t), timeout=30)
             last = out.strip() or "000"
@@ -273,12 +276,12 @@ class Ops:
                 self.health_log.append("the API process has exited"); break
             time.sleep(float(h["interval_s"]))
         self._snapshot_logs()
-        return step(False, f"{h['url']} never returned 200 ({len(self.health_log)} tries, last HTTP {last}" + (", process exited)" if "exited" in self.health_log[-1] else ")"))
+        return step(False, f"{h['url']} never returned 200 ({i} tries, last HTTP {last}" + (", process exited)" if "exited" in self.health_log[-1] else ")"))
 
     def smoke(self):
         cfg = self.t["smoke"]
         self.checks = run_smoke(cfg, browser=lambda: browser_check(QA, cfg, os.path.join(self.run, "browser")))
-        json.dump(self.checks, open(os.path.join(self.run, "smoke.json"), "w"), indent=2)
+        json.dump(self.checks, open(os.path.join(self.run, "smoke.json"), "w"), indent=2, ensure_ascii=False)
         for c in self.checks:
             print(f"    {'✓' if c['ok'] else '✗'} {'critical' if c['critical'] else 'warn    '} {c['name']}: {c['detail']}")
         ok = not any(not c["ok"] and c["critical"] for c in self.checks)
@@ -317,7 +320,7 @@ class Ops:
         if os.path.exists(self.build_log):
             files["build.log"] = open(self.build_log, errors="replace").read()
         if getattr(self, "checks", None):
-            files["smoke.json"] = json.dumps(self.checks, indent=2)
+            files["smoke.json"] = json.dumps(self.checks, indent=2, ensure_ascii=False)
         files["migrations.json"] = json.dumps({"mode": self.migration_mode, "release_head": self.head, **res.get("migrations", {}),
                                                "pending": [{"rev": r["rev"], "file": r["file"], "destructive": r["destructive"]} for r in self.pending]}, indent=2)
         summary = {"target": self.t["name"], "target_type": self.t["type"], "ref": self.ref, "sha": self.sha, "release": self.release,

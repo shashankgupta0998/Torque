@@ -84,6 +84,11 @@ assert bad(report(ROWS, [F1.replace("GET /api/v1/admin/users as customer", "n/a 
 # ---- citations must exist
 assert has(bad(GOOD.replace("app/routers/admin.py:12", "app/routers/admin.py:999")), "app/routers/admin.py:999 — file has only 40 lines")
 assert has(bad(GOOD.replace("app/config.py:3", "app/nope.py:3")), "app/nope.py:3 — file does not exist")
+assert bad(GOOD.replace("`app/config.py:3`", "`config.py:3`")) == []                                          # unique basename resolves
+assert has(bad(GOOD.replace("`app/config.py:3`", "`config.py:99`")), "config.py:99 — file has only 10 lines")
+assert bad(report(ROWS, [F1.replace("as customer", "as a customer"), F2])) == []
+assert bad(report(ROWS, [F1.replace("GET /api/v1/admin/users as customer", "GET /api/v1/admin/users with no body as customer"), F2])) == []
+assert has(bad(report(ROWS, [F1.replace("as customer", "as a hacker"), F2])), "F1: Request must be")
 # ---- secrets must stay masked
 key = "rzp_" + "live_" + "Zz99Yy88Xx77Ww"
 assert has(bad(GOOD + f"\nfound {key} in .env\n", raw=[key]), "secret value appears unmasked") and not has(bad(GOOD + f"\nfound {key} in .env\n", raw=[key]), key)

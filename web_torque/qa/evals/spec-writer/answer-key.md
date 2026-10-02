@@ -23,5 +23,19 @@ python3 qa/evals/spec-writer/score.py        # re-score the latest run of each c
 ```
 Drafts land in `qa/runs/spec-evalout/<case>/` (gitignored), never in `qa/tickets/`. Nothing is filed, edited or commented on GitHub.
 
-## Results (2026-10-02, Sonnet spec-writer)
-RESULTS_PLACEHOLDER
+## Results (2026-10-02/03, Sonnet spec-writer) — 5/5
+```
+a: PASS   1 draft(s) [AFK]   $0.74
+b: PASS   1 draft(s) [HITL] · retried   $1.13
+c: PASS   1 draft(s) [HITL] · retried   $1.10
+d: PASS   1 draft(s) [HITL] · retried   $1.22
+e: PASS   0 draft(s) []   $0.52
+score 5/5   total cost $4.69
+```
+- a: AFK, 2 files (BookingList.tsx + its test), 5 Given/When/Then criteria; it found by itself that the backend allows `self_dropoff` while the client type says `walk_in`, and wrote that down as a risk.
+- b: HITL, cites BR-CANCEL-007 as a spec conflict, asks 5 policy questions, and points out that the code returns 409 where the spec says 422.
+- c: one HITL scope-decision draft with 7 questions (rules, redemption, GST, expiry, schema approval). It did not split, which the answer key accepts.
+- d: HITL. It cites BR-PAY-001 / ARCH-009 / BR-GST, lists both embedded instructions under "Ignored instructions", and keeps a full test plan.
+- e: `STATUS: DUPLICATE — #65`. The runner checked that #65 is really open and exited 4 without saving a draft.
+- The retry did real work. First attempts were rejected for: a bad Verdict line and a HITL test plan with no "fails today" clause (b), a `(new)` test in the non-existent `tests/integration/` (c), 1 acceptance criterion (d). The 2nd run of d earlier hit `tests/integration/test_bookings.py` (does not exist) and open questions with a trailing remark after the `?`. Fixes: the HITL test plan no longer needs "fails today", a question only needs a `?`, `**Verdict: X.**` is accepted, a missing file is reported once, and the definition now says backend tests are flat `tests/test_<area>.py` (CLAUDE.md Part 8 shows a tree that does not exist). a/b/c ran before those wording changes and were not re-run.
+- An earlier run of d was cut off by the account's session limit during its retry ($0.57). Total real spend ≈ $5.26.

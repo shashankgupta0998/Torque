@@ -61,7 +61,7 @@ Reply with EXACTLY this report as text (the runner parses it; it is saved only i
 - Candidates: C1, C7   (or `none — found while tracing`)
 - Status: CONFIRMED
 - Where: `app/routers/x.py:123` — <METHOD /api/v1/path>
-- Request: <METHOD> </api/v1/path with a concrete id> as <anonymous|customer|provider|driver|admin|expert>   (or `n/a — <why no single request shows it>` for configuration findings)
+- Request: <METHOD> </api/v1/path with a concrete id> as <anonymous|customer|provider|driver|admin|expert>   (exactly this shape; put any request body in Steps. Or `n/a — <why no single request shows it>` for configuration findings)
 - Steps: 1. … 2. … 3. …
 - Expected: <status code / behaviour the rules require>
 - Actual: <what the code does — from the lines you read, not from running it>

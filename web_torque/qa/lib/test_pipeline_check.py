@@ -62,6 +62,9 @@ with tempfile.TemporaryDirectory() as t:
     assert has(chk(GOOD.replace(" · runs read: `verify-201-2026-09-15T1200`", ""))[0], "cites no run directory")
     assert has(chk(GOOD.replace("`qa/verify_pr.sh`", "`qa/verify_browser.sh`").replace("`.claude/agents/pr-verifier.md`", "the definition"))[0], "Change names no existing file")
     assert chk(GOOD.replace("`qa/verify_pr.sh`", "`web_torque/qa/verify_pr.sh`"))[0] == [], "a repo-relative path is accepted too"
+    nodef = lambda c: GOOD.replace("`qa/verify_pr.sh` — allow the screenshot command in phase B, or tell the agent in `.claude/agents/pr-verifier.md` to use the harness screenshots.", c)
+    assert chk(nodef("add a case under `qa/`"))[0] == [], "an existing directory (trailing /) is a valid place for a NEW file"
+    assert has(chk(nodef("add a case under `qa/evals/nope/`"))[0], "Change names no existing file")
 
     # ---- format / fields / grounding
     assert has(chk(GOOD.replace("- **Expected effect:** `agents.pr-verifier.prod_failure_rate_pct` should fall.\n", ""))[0], "field '**Expected effect:**' missing")

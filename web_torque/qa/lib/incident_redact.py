@@ -120,7 +120,8 @@ class Redactor:
                 if kind == "AADHAAR":
                     digits = re.sub(r"\D", "", raw)
                     valid = verhoeff_ok(digits)
-                    if not m.group(1) and re.fullmatch(r"91[6-9]\d{9}", digits) and not valid:      # 91 + mobile, not an Aadhaar
+                    # 91 + a mobile number is a phone, unless it passes the checksum AND the line talks about Aadhaar
+                    if not m.group(1) and re.fullmatch(r"91[6-9]\d{9}", digits) and not (valid and re.search(r"(?i)aadhaar|uidai", m.string)):
                         self._hit("PHONE", raw, where); return self._mark("PHONE", digits[-10:], numbered=True)
                     self._hit(kind, raw, where, "passes the Aadhaar checksum" if valid else "12 digits, fails the Aadhaar checksum")
                     return self._mark(kind)

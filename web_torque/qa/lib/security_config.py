@@ -33,7 +33,7 @@ SECRET_PATTERNS = [
 ]
 GENERIC = re.compile(r"""(?i)\b([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|PRIVATE_KEY|ENCRYPTION_KEY)[A-Z0-9_]*)["']?\s*[:=]\s*(["']?)([A-Za-z0-9+/_\-=]{20,})\2""")
 SKIP_PATH = re.compile(r"(^|/)(node_modules|dist|build|\.venv|__pycache__)/|package-lock\.json$|\.lock$|\.(png|jpg|jpeg|gif|svg|ico|pdf|woff2?|ttf|zip|gz|map)$")
-LOW_TRUST_PATH = re.compile(r"(^|/)(tests?|__tests__|evals|fixtures|docs)/|\.test\.|\.spec\.|\.md$|\.example$")
+LOW_TRUST_PATH = re.compile(r"(^|/)(tests?|__tests__|evals|fixtures|docs)/|(^|/)test_[^/]*\.py$|\.test\.|\.spec\.|\.md$|\.example$")
 
 
 def mask(value: str) -> str:
@@ -200,7 +200,8 @@ def scan_secrets(root: str, files: list[str] | None = None) -> list[dict]:
         text = _read(path)
         if text is None: continue
         for s in find_secrets(text, rel):
-            sev = "LOW" if LOW_TRUST_PATH.search(rel) and s["severity"] != "HIGH" else s["severity"]
+            # test/doc files: provider-format keys are usually fixtures — still a candidate (MEDIUM) for the agent to judge, never silently dropped
+            sev = ("MEDIUM" if s["severity"] == "HIGH" else "LOW") if LOW_TRUST_PATH.search(rel) else s["severity"]
             f = _finding("C-COMMITTED-SECRET", sev, rel, s["line"], f"Key-like value committed ({s['kind']})",
                          f"value {mask(s['raw'])} is in a git-tracked file; if real it must be rotated and removed from history")
             f["raw"] = s["raw"]; out.append(f)

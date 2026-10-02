@@ -1,0 +1,7 @@
+--- health check of releases/20261002T191324-faaecd6
+try 1: HTTP 000
+try 2: HTTP 000
+the API process has exited
+--- health check of releases/20261002T191236-faaecd6
+try 1: HTTP 000
+try 2: HTTP 200

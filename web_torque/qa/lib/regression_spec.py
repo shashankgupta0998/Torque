@@ -148,8 +148,17 @@ def _cell(s):
     return s.strip().strip("`").strip().strip("\"'“”").strip()
 
 
+def unquote(text):
+    """The relaying session sometimes returns the report as a > blockquote — read it as plain markdown."""
+    lines = text.splitlines()
+    if lines and sum(l.startswith(">") for l in lines if l.strip()) > len([l for l in lines if l.strip()]) / 2:
+        return "\n".join(re.sub(r"^> ?", "", l) for l in lines)
+    return text
+
+
 def parse_report(text):
     """→ {'decision': PROMOTE|MERGE|REJECT|None, 'target': id|None, 'fields': {lower-case key: value}, 'renames': {original: promoted}}"""
+    text = unquote(text)
     m = re.search(r"\*\*Decision:\s*(PROMOTE|MERGE INTO\s+`?(" + ID_RE + r")`?|REJECT)\*\*", text)
     rep = {"decision": None, "target": None, "fields": {}, "renames": {}}
     if m:

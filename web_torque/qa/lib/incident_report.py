@@ -4,6 +4,7 @@ the findings file the ticket-triager consumes. Pure code, no model calls. Tested
 
   python3 qa/lib/incident_report.py check  <clusters.json> <report.md> --root <web_torque> [--raw <logfile> …]
   python3 qa/lib/incident_report.py render <clusters.json> [<report.md>] --out <findings.md>
+  python3 qa/lib/incident_report.py scan   <file> … --raw <logfile> …        leak check of anything written from the logs
 
 check — exit 1 (and one BAD line per problem) unless ALL hold:
   · exactly one block per cluster the runner selected, none for any other id (the agent cannot add or drop clusters)
@@ -29,6 +30,7 @@ FOOTER = "_Automated triage by incident-triager from redacted logs. Counts and e
 def parse_report(text):
     """→ [{'id', 'title', <field>: value …}] in report order. A field's value runs until the next '- Field:' or heading."""
     blocks = []
+    text = re.sub(r"\*\*([A-Za-z ]+:)\*\*", r"\1", text).replace("**", "")   # the relaying session sometimes bolds field names
     for m in re.finditer(r"^###\s+([A-Z]\d+)\s*[—–-]\s*(.*?)\s*$\n(.*?)(?=^###\s|^##\s|^---\s*$|\Z)", text, re.M | re.S):
         b = {"id": m.group(1), "title": m.group(2).strip(), "body": m.group(3)}
         for f in re.finditer(r"^- (" + "|".join(FIELDS) + r"):[ \t]*(.*?)(?=^- (?:" + "|".join(FIELDS) + r"):|\Z)", m.group(3), re.M | re.S):
@@ -38,17 +40,39 @@ def parse_report(text):
 
 
 def norm_class(v):
-    v = v.lower().replace("behavior", "behaviour")
+    v = re.sub(r"^(?:confirmed|hypothesis)\s*[—–:-]+\s*", "", v.lower().replace("behavior", "behaviour"))   # agent slip seen in eval b
     return next((c for c in CLASSES if v.startswith(c)), None)
 
 
-def cite_ok(root, path, line):
-    for p in (path, re.sub(r"^(?:\./)?(?:web_torque/)?", "", path)):
-        full = os.path.join(root, p)
-        if os.path.isfile(full):
-            with open(full, errors="replace") as fh:
-                return 1 <= line <= sum(1 for _ in fh)
-    return False
+_FILES = {}
+_SKIP = {"node_modules", ".venv", "venv", "__pycache__", ".git", "runs", "dist", "evals"}
+
+
+def _files(root):
+    if root not in _FILES:
+        _FILES[root] = [os.path.relpath(os.path.join(d, f), root) for d, ds, fs in os.walk(root)
+                        if not ds.__setitem__(slice(None), [x for x in ds if x not in _SKIP]) for f in fs]
+    return _FILES[root]
+
+
+def resolve(root, path):
+    """→ (relative path, problem). A short citation ('webhooks.py') is accepted only when exactly one file matches."""
+    p = re.sub(r"^(?:\./)?(?:web_torque/)?", "", path)
+    if os.path.isfile(os.path.join(root, p)):
+        return p, None
+    hits = [f for f in _files(root) if f == p or f.endswith("/" + p)]
+    if len(hits) == 1:
+        return hits[0], None
+    return None, ("does not exist in the checkout" if not hits else f"is ambiguous ({len(hits)} files) — cite the full path")
+
+
+def cite_problem(root, path, line):
+    rel, why = resolve(root, path)
+    if why:
+        return why
+    with open(os.path.join(root, rel), errors="replace") as fh:
+        n = sum(1 for _ in fh)
+    return None if 1 <= line <= n else f"does not exist in the checkout ({rel} has {n} lines)"
 
 
 def allowed_numbers(c, by):
@@ -101,8 +125,9 @@ def check(res, text, root, originals=()):
         if diag and diag[0].startswith("CONFIRMED") and not CITE.search(b.get("Root cause") or ""):
             bad.append(f"{cid}: CONFIRMED needs a file:line in Root cause (otherwise it is a HYPOTHESIS)")
     for path, line in sorted(set(CITE.findall(text))):
-        if not cite_ok(root, path, int(line)):
-            bad.append(f"citation {path}:{line} does not exist in the checkout")
+        why = cite_problem(root, path, int(line))
+        if why:
+            bad.append(f"citation {path}:{line} {why}")
     leaks = strict_leaks(text)
     if leaks:
         bad.append(f"PII pattern in the report: {', '.join(leaks)}")
@@ -178,7 +203,7 @@ def render(res, blocks=None):
 
 def main():
     a = sys.argv[1:]
-    if len(a) < 2 or a[0] not in ("check", "render"):
+    if len(a) < 2 or a[0] not in ("check", "render", "scan"):
         sys.exit(__doc__)
     def opt(k):
         if k in a:
@@ -187,6 +212,19 @@ def main():
     if "--raw" in a:
         i = a.index("--raw"); raw = a[i + 1:]; del a[i:]
     root, out = opt("--root"), opt("--out")
+    if a[0] == "scan":
+        red = Redactor()
+        for p in raw:
+            for line in open(p, errors="replace"):
+                red.redact(line)
+        bad = 0
+        for f in a[1:]:
+            text = open(f, errors="replace").read()
+            leaks, n = strict_leaks(text), sum(1 for o in red.originals if o in text)
+            if leaks or n:
+                bad += 1; print(f"  LEAK {os.path.basename(f)}: patterns {leaks or 'none'} · {n} raw value(s) from the log")
+        print(f"leak scan: {len(a) - 1} file(s) · {len(red.originals)} raw value(s) screened · {bad} leaking")
+        sys.exit(1 if bad else 0)
     res = json.load(open(a[1]))
     text = open(a[2]).read() if len(a) > 2 else ""
     if a[0] == "render":
