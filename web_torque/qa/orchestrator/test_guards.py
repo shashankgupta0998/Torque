@@ -1,6 +1,6 @@
 """Guardrail tests — run: python3 qa/orchestrator/test_guards.py"""
 import datetime as dt
-from guards import budget_decision, lock_decision, pr_cap_decision, record_attempt, sum_costs
+from guards import api_decision, budget_decision, lock_decision, pr_cap_decision, record_attempt, sum_costs
 
 NOW = dt.datetime(2026, 10, 2, 4, 0, 0)
 
@@ -31,10 +31,14 @@ def test_attempts():
     assert record_attempt(st, 57, ok=True) == 0        # success resets
     assert st["issues"]["57"]["last_result"] == "ok"
 
+def test_api():
+    assert api_decision(False, True)[0] is False
+    assert api_decision(True, False) == (True, "app: API up (dev frontend :5173 down — previews still work)")
+
 def test_costs():
     d1, d2 = dt.date(2026, 10, 1), dt.date(2026, 10, 2)
     assert sum_costs([(d1, 1.5), (d2, 0.75), (d2, 1.0)], d2) == 1.75
 
 if __name__ == "__main__":
-    for t in (test_budget, test_lock, test_pr_cap, test_attempts, test_costs): t()
+    for t in (test_budget, test_lock, test_pr_cap, test_attempts, test_api, test_costs): t()
     print("all guard tests pass (budget, lock incl. dead + hung, PR cap, attempts, cost sum)")

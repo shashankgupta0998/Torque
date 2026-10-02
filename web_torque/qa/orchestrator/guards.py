@@ -38,6 +38,12 @@ def pr_cap_decision(open_agent_prs, cap):
         return False, f"pr cap: {open_agent_prs} open agent PRs ≥ {cap} — review some before agents open more"
     return True, f"pr cap: {open_agent_prs} of {cap} open agent PRs"
 
+def api_decision(api_ok, web_ok):
+    """Agents need the app: the fixer's browser verification logs in through the API."""
+    if not api_ok:
+        return False, "app: API on :8000 is down — start it before agents run"
+    return True, "app: API up" + ("" if web_ok else " (dev frontend :5173 down — previews still work)")
+
 def record_attempt(state, issue, ok):
     """Success resets the counter; failure increments it. Returns the new failed_attempts."""
     s = state.setdefault("issues", {}).setdefault(str(issue), {"failed_attempts": 0})
@@ -95,7 +101,15 @@ def check_all(take_lock=False):
         results.append((a != "refuse", w))
     results.append(budget_decision(sum_costs(cost_records(), dt.date.today()), CONFIG["est_item_usd"], CONFIG["daily_cap_usd"]))
     results.append(pr_cap_decision(open_agent_prs(), CONFIG["max_open_agent_prs"]))
+    results.append(api_decision(http_ok("http://localhost:8000/docs"), http_ok("http://localhost:5173")))
     return results
+
+def http_ok(url):
+    import urllib.request
+    try:
+        return urllib.request.urlopen(url, timeout=5).status == 200
+    except Exception:
+        return False
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
