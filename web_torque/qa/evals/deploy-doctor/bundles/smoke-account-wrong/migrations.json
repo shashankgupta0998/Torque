@@ -1,0 +1,7 @@
+{
+  "mode": "apply",
+  "release_head": "017",
+  "action": "none",
+  "detail": "database is already at this release's head",
+  "pending": []
+}

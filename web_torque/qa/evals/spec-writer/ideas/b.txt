@@ -1,0 +1,1 @@
+let customers cancel bookings that are already in progress

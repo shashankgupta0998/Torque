@@ -1,0 +1,62 @@
+diff --git a/web_torque/migrations/versions/018_tips_and_provider_about.py b/web_torque/migrations/versions/018_tips_and_provider_about.py
+new file mode 100644
+--- /dev/null
++++ b/web_torque/migrations/versions/018_tips_and_provider_about.py
+@@ -0,0 +1,26 @@
++"""018 — booking tips + provider "about" text.
++
++- bookings.tip_amount: optional tip the customer adds at completion.
++- service_providers.about replaces service_providers.description (longer, markdown).
++
++Revision ID: 018
++"""
++from alembic import op
++import sqlalchemy as sa
++
++revision = "018"
++down_revision = "017"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.add_column("bookings", sa.Column("tip_amount", sa.Float(), nullable=True))
++    op.add_column("service_providers", sa.Column("about", sa.Text(), nullable=True))
++    op.drop_column("service_providers", "description")
++
++
++def downgrade() -> None:
++    op.add_column("service_providers", sa.Column("description", sa.Text(), nullable=True))
++    op.drop_column("service_providers", "about")
++    op.drop_column("bookings", "tip_amount")
+diff --git a/web_torque/app/models/booking.py b/web_torque/app/models/booking.py
+--- a/web_torque/app/models/booking.py
++++ b/web_torque/app/models/booking.py
+@@ -16,6 +16,7 @@
+     ForeignKey,
+     Index,
+     Integer,
++    Float,
+     Numeric,
+     String,
+     Text,
+@@ -111,6 +112,7 @@
+         Boolean, default=False
+     )  # Idempotency flag for pickup_reminder_driver task
+ 
++    tip_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+     cancellation_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+     cancelled_at: Mapped[Optional[datetime]] = mapped_column(
+         TIMESTAMP(timezone=True), nullable=True
+diff --git a/web_torque/app/models/provider.py b/web_torque/app/models/provider.py
+--- a/web_torque/app/models/provider.py
++++ b/web_torque/app/models/provider.py
+@@ -40,7 +40,7 @@
+     city: Mapped[str] = mapped_column(String(100), nullable=False)
+     lat: Mapped[Optional[Decimal]] = mapped_column(Numeric(9, 6), nullable=True)
+     lng: Mapped[Optional[Decimal]] = mapped_column(Numeric(9, 6), nullable=True)
+-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
++    about: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+     photos: Mapped[Optional[list]] = mapped_column(
+         JSONB, server_default=text("'[]'::jsonb")
+     )  # up to 10 S3 URLs

@@ -1,0 +1,24 @@
+diff --git a/web_torque/app/routers/admin_portal.py b/web_torque/app/routers/admin_portal.py
+--- a/web_torque/app/routers/admin_portal.py
++++ b/web_torque/app/routers/admin_portal.py
+@@ -650,7 +650,7 @@
+     response_model=list[PlatformConfigResponse],
+ )
+ async def list_config(
+-    user: User = Depends(require_role("admin")),
++    user: User = Depends(get_current_user),
+     db: AsyncSession = Depends(get_db),
+ ):
+     """GET /admin/config -- list all PlatformConfig entries.
+diff --git a/web_torque/app/routers/customers.py b/web_torque/app/routers/customers.py
+--- a/web_torque/app/routers/customers.py
++++ b/web_torque/app/routers/customers.py
+@@ -282,7 +282,7 @@
+     response_model=list[VehicleListResponse],
+ )
+ async def list_vehicles(
+-    user: User = Depends(require_kyc_verified),
++    user: User = Depends(get_current_user),
+     db: AsyncSession = Depends(get_db),
+ ):
+     """GET /customers/me/vehicles — list customer's active vehicles.

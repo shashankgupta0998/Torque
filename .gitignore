@@ -64,6 +64,8 @@ htmlcov/
 **/qa/orchestrator/orchestrator.lock
 **/qa/orchestrator/state.json
 **/qa/STOP
+**/qa/digests/
+**/qa/deploy/targets.json
 **/qa/orchestrator/history.jsonl
 
 # Local digest copies (the GitHub digest issue is the record)

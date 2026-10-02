@@ -1,0 +1,1 @@
+show a "Pickup" label on each card in the customer booking list when the booking's delivery mode is pickup

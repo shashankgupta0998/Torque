@@ -1,0 +1,4 @@
+{
+  "_about": "Intentional exceptions for qa/check_contracts.sh: frontend calls that have no backend route ON PURPOSE (e.g. served by a proxy or a third party). Each entry needs method, path (full, with /api/v1; any {name} for a parameter) and a reason. A real bug does not belong here — fix it or file it. Entries that no longer match anything are reported as stale.",
+  "entries": []
+}

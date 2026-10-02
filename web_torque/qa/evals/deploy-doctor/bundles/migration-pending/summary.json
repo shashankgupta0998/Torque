@@ -1,0 +1,77 @@
+{
+  "target": "local",
+  "target_type": "local",
+  "ref": "main",
+  "sha": "3c9e1f0a7b2d4e6f8a1b3c5d7e9f0a2b4c6d8e0f",
+  "release": "20261003T101500-3c9e1f0",
+  "previous": "20261001T090000-8b7a6c5",
+  "outcome": "ROLLED BACK",
+  "failing_step": "smoke",
+  "decision": "rollback",
+  "steps": [
+    {
+      "step": "preflight",
+      "ok": true,
+      "detail": "all preflight checks pass"
+    },
+    {
+      "step": "build",
+      "ok": true,
+      "detail": "frontend built (811 KB dist) · gate VERIFY: PASS · 18 migration file(s)"
+    },
+    {
+      "step": "ship",
+      "ok": true,
+      "detail": "release 20261003T101500-3c9e1f0 is on the target at /home/dev/.cache/torqe-deploy/target/releases/20261003T101500-3c9e1f0"
+    },
+    {
+      "step": "migrate-check",
+      "ok": true,
+      "detail": "database at 017 · release head 018 · 1 pending"
+    },
+    {
+      "step": "switch",
+      "ok": true,
+      "detail": "current → releases/20261003T101500-3c9e1f0"
+    },
+    {
+      "step": "restart",
+      "ok": true,
+      "detail": "started API :8013 and web :5183 from releases/20261003T101500-3c9e1f0"
+    },
+    {
+      "step": "health",
+      "ok": true,
+      "detail": "http://127.0.0.1:8013/health → 200 after 2 tries"
+    },
+    {
+      "step": "smoke",
+      "ok": false,
+      "detail": "6/7 checks pass · CRITICAL failed: read-customer"
+    },
+    {
+      "step": "rollback-switch",
+      "ok": true,
+      "detail": "current → releases/20261001T090000-8b7a6c5"
+    },
+    {
+      "step": "rollback-restart",
+      "ok": true,
+      "detail": "started API :8013 and web :5183 from releases/20261001T090000-8b7a6c5"
+    },
+    {
+      "step": "rollback-health",
+      "ok": true,
+      "detail": "http://127.0.0.1:8013/health → 200 after 1 try"
+    },
+    {
+      "step": "record",
+      "ok": true,
+      "detail": "ledger: rolled_back, live = 20261001T090000-8b7a6c5"
+    }
+  ],
+  "warnings": [
+    "migrations: 1 pending (018) — NOT applied on this target; the new code runs against the old schema"
+  ],
+  "drill": null
+}
