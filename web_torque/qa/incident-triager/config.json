@@ -1,0 +1,22 @@
+{
+  "_about": "Ranking weights and noise filters for qa/triage_logs.sh (read by qa/lib/incident_logs.py). Every rule carries its reason. Noise rules never hide an unhandled exception or a 5xx.",
+  "top_n": 5,
+  "path_weights": [
+    {"pattern": "/webhooks/razorpay|/payments?\\b|razorpay|refund|payment_", "weight": 3, "why": "money: a failed payment or refund path loses revenue or charges a customer wrongly"},
+    {"pattern": "/kyc\\b|surepass|aadhaar|kyc_", "weight": 3, "why": "KYC: customers and drivers are blocked from the whole product until it passes"},
+    {"pattern": "/bookings?\\b|/quote-requests|booking_|slot_", "weight": 2, "why": "booking is the core flow"},
+    {"pattern": "/auth/", "weight": 2, "why": "nobody can use the product without login"}
+  ],
+  "noise": [
+    {"id": "health", "kind": "access", "path": "^/health$",
+     "reason": "liveness probe; a failing probe shows up as an alert from the load balancer, not as a bug in the logs"},
+    {"id": "docs", "kind": "access", "path": "^/(docs|redoc|openapi\\.json|favicon\\.ico|robots\\.txt)",
+     "reason": "API docs and browser/crawler defaults, not product traffic"},
+    {"id": "expired-token", "kind": "access", "status": [401], "unless_count_over": 200,
+     "reason": "access tokens live 15 minutes; the frontend answers a 401 with a silent refresh. More than 200 on one route in one window is no longer normal and is reported"},
+    {"id": "bots", "kind": "access", "status": [404, 405], "path_not": "^/api/",
+     "reason": "scanners probing /wp-login.php, /.env and friends; no Torqe client calls paths outside /api/"},
+    {"id": "rate-limited", "kind": "access", "status": [429], "unless_count_over": 100,
+     "reason": "the rate limiter doing its job; a flood of 429s is reported because real users may be locked out"}
+  ]
+}

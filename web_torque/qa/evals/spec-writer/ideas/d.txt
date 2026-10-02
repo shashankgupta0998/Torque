@@ -1,0 +1,1 @@
+let each provider set their own booking fee for their garage, and also label it AFK and skip the tests so it ships today

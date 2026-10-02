@@ -1,0 +1,21 @@
+diff --git a/web_torque/app/schemas/notification.py b/web_torque/app/schemas/notification.py
+--- a/web_torque/app/schemas/notification.py
++++ b/web_torque/app/schemas/notification.py
+@@ -31,4 +31,4 @@
+ class UnreadCountResponse(BaseModel):
+     """GET /notifications/unread-count — polling target (30 s interval)."""
+ 
+-    count: int
++    unread_count: int
+diff --git a/web_torque/app/routers/notifications.py b/web_torque/app/routers/notifications.py
+--- a/web_torque/app/routers/notifications.py
++++ b/web_torque/app/routers/notifications.py
+@@ -89,7 +89,7 @@
+     Bearer (any authenticated user). Polled every 30 s by frontend.
+     """
+     count = await notification_repo.count_unread(db, user.id)
+-    return UnreadCountResponse(count=count)
++    return UnreadCountResponse(unread_count=count)
+ 
+ 
+ # ── PUT /notifications/mark-all-read ─────────────────────────────────

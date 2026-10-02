@@ -1,0 +1,14 @@
+{
+  "_doc": "Anomaly thresholds for qa/lib/pipeline_metrics.py. Rules never fire below min_runs — small samples are noise.",
+  "min_runs": 3,
+  "cost_spike_ratio": 1.5,
+  "cost_outlier_ratio": 2.0,
+  "failure_rate_pct": 30,
+  "failure_rate_rise_pct": 25,
+  "repeated_denial_runs": 3,
+  "repeated_denial_share_pct": 50,
+  "slowest_ratio": 2.0,
+  "budget_warn_pct": 90,
+  "rerun_target_runs": 5,
+  "expected_agents": ["app-explorer", "ticket-triager", "issue-fixer", "pr-reviewer", "pr-verifier", "conflict-resolver", "review-responder"]
+}

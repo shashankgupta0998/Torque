@@ -1,0 +1,64 @@
+diff --git a/web_torque/migrations/versions/018_vehicle_colour_primary.py b/web_torque/migrations/versions/018_vehicle_colour_primary.py
+new file mode 100644
+--- /dev/null
++++ b/web_torque/migrations/versions/018_vehicle_colour_primary.py
+@@ -0,0 +1,29 @@
++"""018 — vehicles.colour and vehicles.is_primary.
++
++- colour: optional, shown on the booking card so the driver finds the right car.
++- is_primary: the customer's default vehicle in the booking flow. Existing rows get FALSE.
++
++Both are additive; old code ignores them. Reversible.
++
++Revision ID: 018
++"""
++from alembic import op
++import sqlalchemy as sa
++
++revision = "018"
++down_revision = "017"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.add_column("vehicles", sa.Column("colour", sa.String(30), nullable=True))
++    op.add_column(
++        "vehicles",
++        sa.Column("is_primary", sa.Boolean(), nullable=False, server_default=sa.text("false")),
++    )
++
++
++def downgrade() -> None:
++    op.drop_column("vehicles", "is_primary")
++    op.drop_column("vehicles", "colour")
+diff --git a/web_torque/app/models/vehicle.py b/web_torque/app/models/vehicle.py
+--- a/web_torque/app/models/vehicle.py
++++ b/web_torque/app/models/vehicle.py
+@@ -10,6 +10,7 @@
+ from typing import Optional
+ 
+ from sqlalchemy import (
++    Boolean,
+     CheckConstraint,
+     Date,
+     ForeignKey,
+@@ -17,6 +18,7 @@
+     Integer,
+     String,
+     func,
++    text,
+ )
+ from sqlalchemy.dialects.postgresql import TIMESTAMP
+ from sqlalchemy.orm import Mapped, mapped_column, relationship
+@@ -43,6 +45,10 @@
+     )  # column name "model" in DB; Python attr avoids shadowing
+     year: Mapped[int] = mapped_column(Integer, nullable=False)
+     fuel_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
++    colour: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
++    is_primary: Mapped[bool] = mapped_column(
++        Boolean, nullable=False, server_default=text("false")
++    )  # the customer's default vehicle in the booking flow
+     vehicle_type: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+     rc_owner_name: Mapped[str] = mapped_column(
+         EncryptedString, nullable=False

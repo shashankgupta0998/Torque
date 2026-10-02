@@ -1,0 +1,24 @@
+diff --git a/web_torque/frontend/src/services/provider-portal.ts b/web_torque/frontend/src/services/provider-portal.ts
+--- a/web_torque/frontend/src/services/provider-portal.ts
++++ b/web_torque/frontend/src/services/provider-portal.ts
+@@ -110,7 +110,7 @@
+  * GET /provider/drivers
+  */
+ export async function getMyDrivers(): Promise<Driver[]> {
+-  const { data } = await api.get<Driver[]>("/provider/drivers");
++  const { data } = await api.get<Driver[]>("/provider-portal/drivers");
+   return data;
+ }
+ 
+diff --git a/web_torque/frontend/src/services/bookings.ts b/web_torque/frontend/src/services/bookings.ts
+--- a/web_torque/frontend/src/services/bookings.ts
++++ b/web_torque/frontend/src/services/bookings.ts
+@@ -117,7 +117,7 @@
+ ): Promise<PaginatedResponse<Booking>> {
+   const { limit, ...rest } = params ?? {};
+   const { data } = await api.get<BackendPaginated<Booking>>(
+-    "/customers/me/bookings",
++    "/bookings",
+     { params: limit === undefined ? rest : { ...rest, page_size: limit } },
+   );
+   return mapPaginated(data);
